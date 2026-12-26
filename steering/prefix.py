@@ -17,10 +17,11 @@ class Prefix:
     steps: int
     vector: Tensor
     context: float = 0.0
+    lead: Tensor | None = None
 
     @contextmanager
     def apply(self, block: nn.Module, tokens: Tokens | None = None) -> Iterator[None]:
-        if self.context:
+        if self.context or self.lead is not None:
             if tokens is None:
                 raise ValueError("Missing question tokens")
             with PulseBatch.expand(tokens, [self]).apply(block):
@@ -46,6 +47,7 @@ class PulseBatch:
     steps: Tensor
     context: Tensor | None
     duration: int
+    lead: Tensor | None = None
 
     @classmethod
     def expand(cls, tokens: Tokens, choices: Sequence[Prefix]) -> "PulseBatch":
@@ -69,7 +71,21 @@ class PulseBatch:
             if tokens.content is None or not tokens.content.any(1).all():
                 raise ValueError("Missing question token mask")
             scales = vectors.new_tensor([c.context for c in choices])
-        return cls(tokens, vectors, steps, scales, max(c.steps for c in choices))
+        lead = None
+        width = max((len(c.lead) for c in choices if c.lead is not None), default=0)
+        if width:
+            if (
+                tokens.content is None
+                or tokens.ids.size(1) <= width
+                or tokens.content[:, -(width + 1) :].any()
+                or not tokens.mask[:, -(width + 1) :].all()
+            ):
+                raise ValueError("The transition overlaps the question or padding")
+            lead = vectors.new_zeros((len(choices), width, vectors.size(1)))
+            for i, c in enumerate(choices):
+                if c.lead is not None:
+                    lead[i, -len(c.lead) :] = c.lead
+        return cls(tokens, vectors, steps, scales, max(c.steps for c in choices), lead)
 
     @contextmanager
     def apply(self, block: nn.Module) -> Iterator[None]:
@@ -82,6 +98,8 @@ class PulseBatch:
             if position >= self.duration:
                 return output
             result = output.clone()
+            if position == 0 and self.lead is not None:
+                result[:, -self.lead.size(1) - 1 : -1] += self.lead.to(output.dtype)
             if (
                 position == 0
                 and self.context is not None

@@ -77,6 +77,9 @@ class PlanStore:
             "gain": plan.policy.gain,
         }
         if plan.prefix is not None:
+            self._validate(plan.prefix)
+            if plan.prefix.lead is not None:
+                raise ValueError("Use a compact plan for a template transition")
             metadata["prefix_layer"] = str(plan.prefix.layer)
             metadata["prefix_steps"] = str(plan.prefix.steps)
             metadata["prefix_context"] = str(plan.prefix.context)
@@ -95,6 +98,14 @@ class PlanStore:
             or prefix.vector.ndim != 1
             or not prefix.vector.numel()
             or not math.isfinite(prefix.context)
+            or (
+                prefix.lead is not None
+                and (
+                    prefix.lead.ndim != 2
+                    or not prefix.lead.numel()
+                    or prefix.lead.size(-1) != prefix.vector.numel()
+                )
+            )
         ):
             raise ValueError("Invalid prefix plan")
 
@@ -109,7 +120,11 @@ class PlanStore:
             "steps": str(prefix.steps),
             "context": str(prefix.context),
         }
-        self._write(path, meta, {"prefix": prefix.vector})
+        data = {"prefix": prefix.vector}
+        if prefix.lead is not None:
+            data["lead"] = prefix.lead
+            meta["schema"] = "transition"
+        self._write(path, meta, data)
 
     def _write(
         self, path: Path, metadata: dict[str, str], tensors: dict[str, Tensor]
@@ -135,21 +150,25 @@ class PlanStore:
         open_plan = cast(Callable[..., safe_open], safe_open)
         with open_plan(str(self.path(key)), framework="pt", device="cpu") as file:
             meta = file.metadata() or {}
-            if meta.get("schema") not in {"1", "2", "prefix"} or json.loads(
-                meta.get("identity", "{}")
-            ) != asdict(key):
+            if meta.get("schema") not in {
+                "1",
+                "2",
+                "prefix",
+                "transition",
+            } or json.loads(meta.get("identity", "{}")) != asdict(key):
                 raise ValueError(
                     "Plan identity does not match model, revision, languages or precision"
                 )
             names = file.keys()
             data = self._checked({name: file.get_tensor(name) for name in names})
         weights = {name: value.to(device) for name, value in data.items()}
-        if meta["schema"] == "prefix":
+        if meta["schema"] in {"prefix", "transition"}:
             prefix = Prefix(
                 int(meta["layer"]),
                 int(meta["steps"]),
                 weights["prefix"],
                 float(meta["context"]),
+                weights["lead"] if meta["schema"] == "transition" else None,
             )
             self._validate(prefix)
             return prefix
