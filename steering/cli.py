@@ -39,6 +39,7 @@ class Command:
     contrasts: Path | None = Path("contrasts.tsv")
     selection_dir: Path | None = None
     offset: int = 0
+    boundary: bool = False
     samples: int = 16
     questions: int = 8
     horizon: int = 16
@@ -94,6 +95,11 @@ class Command:
                     help="Use independent development questions for semantic selection",
                 )
                 sub.add_argument("--offset", type=int, default=0)
+                sub.add_argument(
+                    "--boundary",
+                    action="store_true",
+                    help="Include language contrasts at the assistant boundary",
+                )
                 sub.add_argument("--samples", type=int, default=16)
                 sub.add_argument("--questions", type=int, default=8)
                 sub.add_argument("--horizon", type=int, default=16)
@@ -135,8 +141,10 @@ class Command:
             raise ValueError(
                 "Need four aligned texts, two calibration prompts and a horizon of at least two"
             )
-        if self.offset and self.selection_dir is None:
-            raise ValueError("An offset requires semantic selection")
+        if (self.offset or self.boundary) and self.selection_dir is None:
+            raise ValueError(
+                "Training offsets and boundary contrasts require semantic selection"
+            )
         now = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         root = self.reports / f"{now}_{self.mode}_gpu{self.device}"
         root.mkdir(parents=True)
@@ -162,6 +170,7 @@ class Command:
                     Detector.load(),
                     Windows(self.offset, self.samples),
                     tuple(layers),
+                    boundary=self.boundary,
                 )
         for i, key in enumerate(keys, 1):
             print(f"{i}/{len(keys)} {key.pair}", flush=True)

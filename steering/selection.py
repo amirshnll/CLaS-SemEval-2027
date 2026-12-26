@@ -1,5 +1,5 @@
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import groupby
 
 from torch import Tensor
@@ -33,8 +33,11 @@ class Development:
 class Grid:
     layers: tuple[int, ...]
     samples: tuple[int, ...]
+    boundary: bool = False
 
     def settings(self) -> list[Setting]:
+        if self.boundary:
+            return self.combined()
         options = [
             (1.0, 4, 0.0),
             (1.5, 4, 0.0),
@@ -50,6 +53,24 @@ class Grid:
             for n in self.samples
             for a, d, c in options
         ]
+
+    def combined(self) -> list[Setting]:
+        n = min(32, max(self.samples))
+        settings: list[Setting] = []
+        for i in self.layers:
+            settings.extend(
+                Setting(i, n, scale, steps, mix=1.0)
+                for scale in (1.5, 2.5, 3.5, 5.0)
+                for steps in (1, 3)
+            )
+            settings.extend(
+                Setting(i, n, scale, 4, 0.5, mix=0.5) for scale in (1.5, 2.0, 2.5, 3.0)
+            )
+            settings.extend(
+                Setting(i, max(self.samples), scale, 4, context)
+                for scale, context in [(1.0, 1.0), (1.5, 0.5)]
+            )
+        return settings
 
     @staticmethod
     def batches(
@@ -69,6 +90,7 @@ class Directions:
     source: dict[int, Tensor]
     target: dict[int, Tensor]
     protected: dict[int, Protection]
+    boundary: dict[int, Tensor] = field(default_factory=dict)
 
     def prefix(self, setting: Setting) -> Prefix:
         i, n = setting.layer, setting.samples
@@ -76,6 +98,10 @@ class Directions:
         if len(left) < n or len(right) < n:
             raise ValueError("Insufficient aligned sentences")
         delta = (right[:n] - left[:n]).mean(0)
+        if setting.mix:
+            if i not in self.boundary or len(self.boundary[i]) < n:
+                raise ValueError("Missing answer-start contrasts")
+            delta = delta.lerp(self.boundary[i][:n].mean(0), setting.mix)
         if i in self.protected:
             delta = self.protected[i].apply(delta)
         return Prefix(i, setting.steps, delta * setting.scale, setting.context)

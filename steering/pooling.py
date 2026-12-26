@@ -32,10 +32,21 @@ class ResidualPool:
             yield
 
     @classmethod
+    def last(cls, mask: Tensor) -> "ResidualPool":
+        if not mask[:, -1].all():
+            raise ValueError("Answer start requires left padding")
+        last = mask.clone()
+        last[:, :-1] = 0
+        return cls(last)
+
+    @classmethod
     def collect(
-        cls, decoder: Decoder, tokens: Tokens, layers: list[int]
+        cls, decoder: Decoder, tokens: Tokens, layers: list[int], last: bool = False
     ) -> dict[int, Tensor]:
-        pools = {index: cls(tokens.mask) for index in layers}
+        pools = {
+            index: cls.last(tokens.mask) if last else cls(tokens.mask)
+            for index in layers
+        }
         with ExitStack() as stack:
             for index, pool in pools.items():
                 stack.enter_context(pool.capture(decoder.layer(index).block))

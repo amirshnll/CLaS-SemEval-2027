@@ -58,6 +58,7 @@ class Tuning:
     detector: Detector
     window: Windows
     layers: tuple[int, ...]
+    boundary: bool = False
     budget: int = 56
     finalists: int = 6
 
@@ -78,7 +79,11 @@ class Tuning:
         )
 
     def directions(
-        self, left: Tokens, right: Tokens, paired: tuple[Tokens, Tokens] | None
+        self,
+        left: Tokens,
+        right: Tokens,
+        paired: tuple[Tokens, Tokens] | None,
+        texts: tuple[list[str], list[str]],
     ) -> Directions:
         decoder = self.experiment.runtime.decoder
         indices = list(self.layers)
@@ -89,7 +94,17 @@ class Tuning:
         if paired is not None:
             a, b = (ResidualPool.collect(decoder, b, indices) for b in paired)
             protected = {i: Protection.fit(a[i] - b[i], 4) for i in indices}
-        return Directions(source, target, protected)
+        last = {}
+        if self.boundary:
+            runtime = self.experiment.runtime
+            head, tail = (
+                ResidualPool.collect(
+                    decoder, runtime.encode(lines[:32]), indices, last=True
+                )
+                for lines in texts
+            )
+            last = {i: tail[i] - head[i] for i in indices}
+        return Directions(source, target, protected, last)
 
     def calibrate(
         self,
@@ -187,11 +202,12 @@ class Tuning:
                 int(runtime.decoder.model.config.vocab_size),
                 list(runtime.tokenizer.all_special_ids),
             )
-            directions = self.directions(left, right, paired)
+            directions = self.directions(left, right, paired, texts)
         search = Search(runtime, evaluator, directions, self.budget)
         with experiment.stage(key, "screen"):
             screen = search.rank(
-                trials.screen, Grid(self.layers, self.window.sizes).settings()
+                trials.screen,
+                Grid(self.layers, self.window.sizes, self.boundary).settings(),
             )
             experiment.report(
                 key, "screen", {"candidates": [r.report() for r in screen]}

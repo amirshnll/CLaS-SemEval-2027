@@ -13,10 +13,12 @@ class Setting:
     scale: float
     steps: int
     context: float = 0.0
+    mix: float = 0.0
 
     def __post_init__(self) -> None:
         if (
             self.layer < 0
+            or not 0 <= self.mix <= 1
             or min(self.samples, self.steps) < 1
             or not (0 < self.scale and 0 <= self.context and isfinite(self.cost))
         ):
