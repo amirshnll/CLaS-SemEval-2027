@@ -12,6 +12,7 @@ class Model(StrEnum):
     LLAMA = "meta-llama/Llama-3.1-8B-Instruct"
     AYA = "CohereLabs/tiny-aya-global"
     SMOKE = "HuggingFaceTB/SmolLM2-135M-Instruct"
+    QWEN = "Qwen/Qwen2.5-0.5B-Instruct"
 
     @property
     def revision(self) -> str:
@@ -19,6 +20,7 @@ class Model(StrEnum):
             Model.LLAMA: "0e9e39f249a16976918f6564b8830bc894c89659",
             Model.AYA: "4694bd755a1e47bc65376ea9bc8d822d6911f4c1",
             Model.SMOKE: "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+            Model.QWEN: "7ae557604adf67be50417f59c2c2f167def9a775",
         }[self]
 
     def identity(self, source: str, target: str, precision: str) -> Identity:
