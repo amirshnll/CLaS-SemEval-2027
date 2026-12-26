@@ -58,7 +58,7 @@ class Chart:
         self.rows = rows
         self.duration = max(rows[-1][0], 0.001)
 
-    def _panel(self, index: int, name: str) -> str:
+    def panel(self, index: int, name: str) -> str:
         x = 24 + (index % 2) * 515
         y = 36 + (index // 2) * 162
         color = "#9b4518" if name.startswith("gpu1.") else "#12695e"
@@ -85,7 +85,7 @@ class Chart:
         )
 
     def write(self, path: Path, names: list[str]) -> None:
-        panels = "".join(self._panel(i, name) for i, name in enumerate(names))
+        panels = "".join(self.panel(i, name) for i, name in enumerate(names))
         height = 162 * ((len(names) + 1) // 2) + 40
         path.write_text(
             f'<svg xmlns="http://www.w3.org/2000/svg" width="1030" height="{height}" font-family="monospace" font-size="13" fill="#16293a"><rect width="100%" height="100%" fill="white"/>{panels}</svg>',
