@@ -40,7 +40,10 @@ class Tokens:
         spans = []
         for prompt, question in zip(formatted, questions, strict=True):
             start = prompt.rfind(question)
-            if start < 0 or not question:
+            if start < 0:
+                question = question.strip()
+                start = prompt.rfind(question)
+            if start < 0 or not question.strip():
                 raise ValueError("Missing question in chat template")
             spans.append((start, start + len(question)))
         bounds = torch.tensor(spans, device=offsets.device)

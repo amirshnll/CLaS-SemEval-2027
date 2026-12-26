@@ -56,3 +56,10 @@ class TestPulse:
         ]
         with pytest.raises(ValueError):
             Tokens.question_mask(["abc"], ["xyz"], offsets[:1])
+
+    def test_handles_whitespace_removed_by_the_chat_template(self) -> None:
+        offsets = torch.tensor([[[0, 2], [2, 5], [5, 7]]])
+        result = Tokens.question_mask(["##چرا!!"], ["  چرا\t"], offsets)
+        assert result.tolist() == [[False, True, False]]
+        with pytest.raises(ValueError):
+            Tokens.question_mask(["##چرا!!"], ["  "], offsets)
