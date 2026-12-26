@@ -16,6 +16,7 @@ from steering.calibration import Plan
 from steering.controller import Actuator
 from steering.features import Protection
 from steering.policy import Alternatives, LanguageProbe, Policy
+from steering.prefix import Prefix
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,10 @@ class PlanStore:
             "drift": plan.policy.drift,
             "gain": plan.policy.gain,
         }
+        if plan.prefix is not None:
+            metadata["prefix_layer"] = str(plan.prefix.layer)
+            metadata["prefix_steps"] = str(plan.prefix.steps)
+            tensors["prefix"] = plan.prefix.vector
         if not math.isfinite(options.limit) or not math.isfinite(options.probe.bias):
             raise ValueError("Invalid steering parameters")
         data = self._checked(
@@ -105,6 +110,14 @@ class PlanStore:
         policy = Policy(
             weights["center"], weights["scale"], weights["drift"], weights["gain"]
         )
+        initial = None
+        if "prefix" in weights:
+            initial = Prefix(
+                int(meta["prefix_layer"]), int(meta["prefix_steps"]), weights["prefix"]
+            )
         return Plan(
-            int(meta["layer"]), Actuator(options, Protection(weights["basis"])), policy
+            int(meta["layer"]),
+            Actuator(options, Protection(weights["basis"])),
+            policy,
+            initial,
         )

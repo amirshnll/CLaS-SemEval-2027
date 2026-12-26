@@ -32,7 +32,11 @@ class Actuator:
 
 class Controller:
     def __init__(
-        self, actuator: Actuator, policy: Policy | None, forced: Action | None = None
+        self,
+        actuator: Actuator,
+        policy: Policy | None,
+        forced: Action | None = None,
+        skip: int = 0,
     ) -> None:
         if policy is None and forced is None:
             raise ValueError("Provide a fitted policy or an explicit action")
@@ -40,11 +44,17 @@ class Controller:
         self.policy = policy
         self.forced = forced
         self.position = 0
+        self.skip = skip
+        self.primed = 0
         self.usage = torch.zeros(
             len(Action), device=actuator.options.vectors.device, dtype=torch.long
         )
 
     def __call__(self, states: Tensor) -> Tensor:
+        if self.position < self.skip:
+            self.primed += len(states)
+            self.position += 1
+            return torch.zeros_like(states)
         if self.forced is not None:
             choices = torch.full((len(states),), int(self.forced), device=states.device)
         elif self.policy is not None:

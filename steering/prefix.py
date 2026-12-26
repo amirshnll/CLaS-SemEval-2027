@@ -1,0 +1,69 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+
+import torch
+from torch import Tensor, nn
+
+from steering.decoder import Decoder, Tokens
+from steering.hooks import Edit
+
+
+@dataclass(frozen=True)
+class Prefix:
+    layer: int
+    steps: int
+    vector: Tensor
+
+    @contextmanager
+    def apply(self, block: nn.Module) -> Iterator[None]:
+        remaining = self.steps
+
+        def pulse(states: Tensor) -> Tensor:
+            nonlocal remaining
+            if remaining <= 0:
+                return torch.zeros_like(states)
+            remaining -= 1
+            return self.vector.expand_as(states)
+
+        with Edit(block, pulse).apply():
+            yield
+
+
+@dataclass(frozen=True)
+class Search:
+    decoder: Decoder
+    evidence: Tensor
+    steps: int = 4
+    strengths: tuple[float, ...] = (0.0, 0.35, 0.55, 0.75, 1.0, 1.25, 1.5)
+
+    @staticmethod
+    def score(tokens: Tensor, evidence: Tensor, pad: int, costs: Tensor) -> Tensor:
+        live = tokens.ne(pad)
+        lengths = live.sum(-1).clamp_min(1)
+        repeated = torch.zeros_like(lengths)
+        for width in (1, 2, 3):
+            matches = tokens[..., width:].eq(tokens[..., :-width]) & live[..., width:]
+            repeated = torch.maximum(repeated, matches.sum(-1))
+        language = (evidence[tokens] * live).sum(-1) / lengths
+        score = language - 1.1 * repeated / lengths - 0.04 * costs
+        score.masked_fill_(lengths < 2, -3.0)
+        return (score - score[:, :1]).mean(0)
+
+    def evaluate(
+        self, layer: int, delta: Tensor, batch: Tokens
+    ) -> tuple[Prefix, Tensor]:
+        scales = delta.new_tensor(self.strengths)
+        copies = len(scales)
+        branches = Tokens(
+            batch.ids.repeat_interleave(copies, 0),
+            batch.mask.repeat_interleave(copies, 0),
+        )
+        shifts = scales[:, None] * delta
+        prefix = Prefix(layer, self.steps, shifts.repeat(len(batch.ids), 1))
+        with prefix.apply(self.decoder.layer(layer).block):
+            generated = self.decoder.generate(branches, self.steps + 6)
+        ids = generated.view(len(batch.ids), copies, -1)
+        scores = self.score(ids, self.evidence, self.decoder.pad, scales)
+        best = int(scores.argmax())
+        return Prefix(layer, self.steps, shifts[best].clone()), scores

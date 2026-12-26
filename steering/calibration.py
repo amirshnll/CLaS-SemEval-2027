@@ -1,5 +1,5 @@
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from typing import cast
 
@@ -12,6 +12,7 @@ from steering.discovery import DiscoveryResult
 from steering.hooks import Edit, Recorder
 from steering.outcomes import Outcomes, Vocabulary
 from steering.policy import Action, Policy
+from steering.prefix import Prefix
 
 
 @dataclass(frozen=True)
@@ -19,13 +20,21 @@ class Plan:
     index: int
     actuator: Actuator
     policy: Policy
+    prefix: Prefix | None = None
 
     @contextmanager
     def intervene(
         self, decoder: Decoder, action: Action | None = None
     ) -> Iterator[Controller]:
-        control = Controller(self.actuator, self.policy, action)
-        with Edit(decoder.layer(self.index).block, control).apply():
+        with ExitStack() as stack:
+            skip = 0
+            if action is None and self.prefix is not None:
+                stack.enter_context(
+                    self.prefix.apply(decoder.layer(self.prefix.layer).block)
+                )
+                skip = self.prefix.steps
+            control = Controller(self.actuator, self.policy, action, skip)
+            stack.enter_context(Edit(decoder.layer(self.index).block, control).apply())
             yield control
 
 
@@ -87,7 +96,12 @@ class Calibrator:
         return Example(features, drift, gains), tokens
 
     @torch.inference_mode()
-    def fit(self, batches: Iterable[Tokens], horizon: int = 16) -> Calibration:
+    def fit(
+        self,
+        batches: Iterable[Tokens],
+        horizon: int = 16,
+        initial: Prefix | None = None,
+    ) -> Calibration:
         if horizon < 2:
             raise ValueError("A drift horizon requires at least two tokens")
         rows: list[Example] = []
@@ -97,6 +111,17 @@ class Calibrator:
         for batch in batches:
             start, tokens = self._compare(batch, 0, horizon)
             rows.append(start)
+            if initial is not None:
+                with initial.apply(self.decoder.layer(initial.layer).block):
+                    seed = self.decoder.generate(batch, initial.steps)
+                valid = ~torch.isin(
+                    seed, seed.new_tensor([self.decoder.pad, *endings])
+                ).any(-1)
+                if valid.any():
+                    seeded = Tokens(batch.ids[valid], batch.mask[valid]).append(
+                        seed[valid]
+                    )
+                    rows.append(self._compare(seeded, seed.size(1), horizon)[0])
             for action, length in (
                 (Action.NONE, horizon // 2),
                 (Action.DIFFMEAN, horizon),
@@ -123,7 +148,7 @@ class Calibrator:
             raise ValueError("Non-finite calibration coefficients")
         averages = gains.mean(0).tolist()
         return Calibration(
-            Plan(self.index, self.actuator, policy),
+            Plan(self.index, self.actuator, policy, initial),
             len(features),
             {a.name.lower(): averages[a] for a in Action},
         )
