@@ -1,16 +1,20 @@
 import csv
+import itertools
 import json
 import math
 import re
+import subprocess
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 from statistics import fmean
 from threading import Event, Thread
 from time import monotonic
+
+import psutil
 
 from steering.metrics import Host, Metrics, Nvidia, Sensor
 
@@ -36,7 +40,7 @@ class SampleLog:
                 )
                 if name.endswith(".power_w"):
                     energy = coverage = 0.0
-                    for (t, a), (end, b) in zip(points, points[1:]):
+                    for (t, a), (end, b) in itertools.pairwise(points):
                         if a is not None and b is not None:
                             coverage += end - t
                             energy += (a + b) * (end - t) / 7200
@@ -116,7 +120,7 @@ class Monitor:
         log = SampleLog()
         errors: Counter[str] = Counter()
         stop = Event()
-        started = datetime.now(timezone.utc)
+        started = datetime.now(UTC)
         start = monotonic()
 
         def sample() -> None:
@@ -125,7 +129,7 @@ class Monitor:
             for sensor in sensors:
                 try:
                     row.update(sensor.read())
-                except Exception:
+                except (OSError, ValueError, psutil.Error, subprocess.SubprocessError):
                     errors[type(sensor).__name__] += 1
             log.append(now, row)
 

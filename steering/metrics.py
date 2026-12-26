@@ -4,7 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 from time import monotonic
-from typing import Protocol, TypeAlias
+from typing import ClassVar, Protocol, TypeAlias
 
 import psutil
 
@@ -16,7 +16,7 @@ class Sensor(Protocol):
 
 
 class Nvidia:
-    fields: dict[str, str] = {
+    fields: ClassVar[dict[str, str]] = {
         "index": "index",
         "temperature.gpu": "temperature_c",
         "temperature.memory": "memory_temperature_c",

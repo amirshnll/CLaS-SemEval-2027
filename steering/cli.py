@@ -2,7 +2,7 @@ import argparse
 import json
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import torch
@@ -123,7 +123,7 @@ class Command:
             raise ValueError(
                 "Need four aligned texts, two calibration prompts and a horizon of at least two"
             )
-        now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        now = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         root = self.reports / f"{now}_{self.mode}_gpu{self.device}"
         root.mkdir(parents=True)
         print(f"Reports: {root}", flush=True)

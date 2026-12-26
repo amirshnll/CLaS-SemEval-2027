@@ -103,7 +103,8 @@ class PlanStore:
                 raise ValueError(
                     "Plan identity does not match model, revision, languages or precision"
                 )
-            data = self._checked({name: file.get_tensor(name) for name in file.keys()})
+            names = file.keys()
+            data = self._checked({name: file.get_tensor(name) for name in names})
         weights = {name: value.to(device) for name, value in data.items()}
         probe = LanguageProbe(weights["normal"], float(meta["bias"]))
         options = Alternatives(weights["vectors"], probe, float(meta["limit"]))

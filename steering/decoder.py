@@ -1,6 +1,7 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Callable, cast
+from typing import cast
 
 import torch
 from torch import Tensor

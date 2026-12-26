@@ -37,10 +37,12 @@ class TestMonitor:
 
     def test_records_both_devices_on_error(self, tmp_path: Path) -> None:
         monitor = Monitor(tmp_path, (Simulated(), Broken()), 0.02)
-        with pytest.raises(RuntimeError, match="failed workload"):
-            with monitor.stage("analysis"):
-                sleep(0.06)
-                raise RuntimeError("failed workload")
+        with (
+            pytest.raises(RuntimeError, match="failed workload"),
+            monitor.stage("analysis"),
+        ):
+            sleep(0.06)
+            raise RuntimeError("failed workload")
         path = tmp_path / "analysis"
         report = json.loads((path / "summary.json").read_text())
         assert report["status"] == "failed"
