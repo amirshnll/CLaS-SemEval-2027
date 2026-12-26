@@ -31,6 +31,21 @@ class Precision(StrEnum):
 class Tokens:
     ids: Tensor
     mask: Tensor
+    content: Tensor | None = None
+
+    @staticmethod
+    def question_mask(
+        formatted: list[str], questions: list[str], offsets: Tensor
+    ) -> Tensor:
+        spans = []
+        for prompt, question in zip(formatted, questions, strict=True):
+            start = prompt.rfind(question)
+            if start < 0 or not question:
+                raise ValueError("Missing question in chat template")
+            spans.append((start, start + len(question)))
+        bounds = torch.tensor(spans, device=offsets.device)
+        left, right = offsets.unbind(-1)
+        return (right > left) & (left >= bounds[:, :1]) & (right <= bounds[:, 1:])
 
     def append(self, extra: Tensor) -> "Tokens":
         return Tokens(
@@ -110,6 +125,7 @@ class Runtime:
         return cls(Decoder(model, int(tokenizer.pad_token_id)), tokenizer, device)
 
     def encode(self, texts: list[str], chat: bool = True) -> Tokens:
+        questions = texts
         if chat:
             texts = [
                 str(
@@ -122,10 +138,20 @@ class Runtime:
                 for q in texts
             ]
         batch = self.tokenizer(
-            texts, padding=True, return_tensors="pt", add_special_tokens=not chat
+            texts,
+            padding=True,
+            return_tensors="pt",
+            add_special_tokens=not chat,
+            return_offsets_mapping=chat,
         )
         return Tokens(
-            batch["input_ids"].to(self.device), batch["attention_mask"].to(self.device)
+            batch["input_ids"].to(self.device),
+            batch["attention_mask"].to(self.device),
+            Tokens.question_mask(texts, questions, batch["offset_mapping"]).to(
+                self.device
+            )
+            if chat
+            else None,
         )
 
     def decode(self, ids: Tensor) -> list[str]:

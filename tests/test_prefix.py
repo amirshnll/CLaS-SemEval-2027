@@ -28,7 +28,7 @@ class TestPrefix:
     def test_plan_persists_prefix(self, tmp_path: Path) -> None:
         stored = PlanStore(tmp_path)
         key = Identity("x", "a" * 40, "en", "fa", "fp16")
-        prefix = Prefix(2, 3, torch.ones(2))
+        prefix = Prefix(2, 3, torch.ones(2), 0.5)
         options = Alternatives(torch.rand(4, 2), LanguageProbe(torch.ones(2), 0.0), 1)
         policy = Policy.fit(
             torch.ones(2, 6), torch.zeros(2), torch.zeros(2, len(Action))
@@ -38,6 +38,7 @@ class TestPrefix:
         copy = stored.load(key, torch.device("cpu"))
         assert copy.prefix is not None
         assert torch.equal(copy.prefix.vector, prefix.vector)
+        assert copy.prefix.context == 0.5
         assert copy.prefix.steps == 3 and copy.prefix.layer == 2
 
     def test_selection_rejects_repeated_output_and_prefers_lower_cost(self) -> None:

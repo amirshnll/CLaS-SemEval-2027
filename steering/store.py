@@ -79,6 +79,9 @@ class PlanStore:
         if plan.prefix is not None:
             metadata["prefix_layer"] = str(plan.prefix.layer)
             metadata["prefix_steps"] = str(plan.prefix.steps)
+            metadata["prefix_context"] = str(plan.prefix.context)
+            if plan.prefix.context:
+                metadata["schema"] = "2"
             tensors["prefix"] = plan.prefix.vector
         if not math.isfinite(options.limit) or not math.isfinite(options.probe.bias):
             raise ValueError("Invalid steering parameters")
@@ -97,7 +100,7 @@ class PlanStore:
         open_plan = cast(Callable[..., safe_open], safe_open)
         with open_plan(str(self.path(key)), framework="pt", device="cpu") as file:
             meta = file.metadata() or {}
-            if meta.get("schema") != "1" or json.loads(
+            if meta.get("schema") not in {"1", "2"} or json.loads(
                 meta.get("identity", "{}")
             ) != asdict(key):
                 raise ValueError(
@@ -114,7 +117,10 @@ class PlanStore:
         initial = None
         if "prefix" in weights:
             initial = Prefix(
-                int(meta["prefix_layer"]), int(meta["prefix_steps"]), weights["prefix"]
+                int(meta["prefix_layer"]),
+                int(meta["prefix_steps"]),
+                weights["prefix"],
+                float(meta.get("prefix_context", "0")),
             )
         return Plan(
             int(meta["layer"]),

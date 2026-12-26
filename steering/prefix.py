@@ -16,9 +16,16 @@ class Prefix:
     layer: int
     steps: int
     vector: Tensor
+    context: float = 0.0
 
     @contextmanager
-    def apply(self, block: nn.Module) -> Iterator[None]:
+    def apply(self, block: nn.Module, tokens: Tokens | None = None) -> Iterator[None]:
+        if self.context:
+            if tokens is None:
+                raise ValueError("Missing question tokens")
+            with PulseBatch.expand(tokens, [self]).apply(block):
+                yield
+            return
         remaining = self.steps
 
         def pulse(states: Tensor) -> Tensor:
@@ -29,6 +36,65 @@ class Prefix:
             return self.vector.expand_as(states)
 
         with Edit(block, pulse).apply():
+            yield
+
+
+@dataclass(frozen=True)
+class PulseBatch:
+    tokens: Tokens
+    vectors: Tensor
+    steps: Tensor
+    context: Tensor | None
+    duration: int
+
+    @classmethod
+    def expand(cls, tokens: Tokens, choices: Sequence[Prefix]) -> "PulseBatch":
+        if len({c.layer for c in choices}) != 1:
+            raise ValueError("All candidates must use one layer")
+        n = len(tokens.ids)
+        copies = len(choices)
+        vectors = torch.stack([c.vector for c in choices]).repeat(n, 1)
+        steps = torch.tensor([c.steps for c in choices], device=vectors.device).repeat(
+            n
+        )
+        content = tokens.content
+        scales = None
+        if any(c.context for c in choices):
+            if content is None or not content.any(1).all():
+                raise ValueError("Missing question token mask")
+            scales = vectors.new_tensor([c.context for c in choices]).repeat(n)
+        batch = Tokens(
+            tokens.ids.repeat_interleave(copies, 0),
+            tokens.mask.repeat_interleave(copies, 0),
+            content.repeat_interleave(copies, 0) if content is not None else None,
+        )
+        return cls(batch, vectors, steps, scales, max(c.steps for c in choices))
+
+    @contextmanager
+    def apply(self, block: nn.Module) -> Iterator[None]:
+        position = 0
+
+        def edit(
+            module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
+        ) -> Tensor:
+            nonlocal position
+            if position >= self.duration:
+                return output
+            result = output.clone()
+            if (
+                position == 0
+                and self.context is not None
+                and self.tokens.content is not None
+            ):
+                mask = self.tokens.content[:, :-1, None]
+                shift = self.context[:, None] * self.vectors
+                result[:, :-1] += mask * shift[:, None].to(output.dtype)
+            delta = (self.steps > position)[:, None] * self.vectors
+            result[:, -1] += delta.to(output.dtype)
+            position += 1
+            return result
+
+        with block.register_forward_hook(edit):
             yield
 
 

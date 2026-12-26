@@ -24,13 +24,16 @@ class Plan:
 
     @contextmanager
     def intervene(
-        self, decoder: Decoder, action: Action | None = None
+        self,
+        decoder: Decoder,
+        action: Action | None = None,
+        batch: Tokens | None = None,
     ) -> Iterator[Controller]:
         with ExitStack() as stack:
             skip = 0
             if action is None and self.prefix is not None:
                 stack.enter_context(
-                    self.prefix.apply(decoder.layer(self.prefix.layer).block)
+                    self.prefix.apply(decoder.layer(self.prefix.layer).block, batch)
                 )
                 skip = self.prefix.steps
             control = Controller(self.actuator, self.policy, action, skip)
@@ -112,7 +115,7 @@ class Calibrator:
             start, tokens = self._compare(batch, 0, horizon)
             rows.append(start)
             if initial is not None:
-                with initial.apply(self.decoder.layer(initial.layer).block):
+                with initial.apply(self.decoder.layer(initial.layer).block, batch):
                     seed = self.decoder.generate(batch, initial.steps)
                 valid = ~torch.isin(
                     seed, seed.new_tensor([self.decoder.pad, *endings])

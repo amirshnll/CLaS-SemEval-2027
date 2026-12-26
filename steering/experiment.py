@@ -184,7 +184,7 @@ class Experiment:
             tokens = 0
             started = monotonic()
             for batch in self._batches(lines):
-                with plan.intervene(decoder, action) as controller:
+                with plan.intervene(decoder, action, batch) as controller:
                     generated = decoder.generate(batch, limit)
                 counts.update(controller.counts())
                 counts["prefix"] += controller.primed
