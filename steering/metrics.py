@@ -4,11 +4,11 @@ import os
 import subprocess
 from pathlib import Path
 from time import monotonic
-from typing import Protocol
+from typing import Protocol, TypeAlias
 
 import psutil
 
-type Metrics = dict[str, float | None]
+Metrics: TypeAlias = dict[str, float | None]
 
 
 class Sensor(Protocol):
