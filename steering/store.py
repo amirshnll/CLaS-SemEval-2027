@@ -1,0 +1,110 @@
+import json
+import math
+import re
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import cast
+
+import torch
+from safetensors import safe_open
+from safetensors.torch import save_file
+from torch import Tensor
+
+from steering.calibration import Plan
+from steering.controller import Actuator
+from steering.features import Protection
+from steering.policy import Alternatives, LanguageProbe, Policy
+
+
+@dataclass(frozen=True)
+class Identity:
+    model: str
+    revision: str
+    source: str
+    target: str
+    precision: str
+
+    def __post_init__(self) -> None:
+        if not all(
+            re.fullmatch("[a-z]{2}", code) for code in (self.source, self.target)
+        ):
+            raise ValueError("Invalid language code")
+        if not re.fullmatch("[a-f0-9]{40}", self.revision):
+            raise ValueError("Pin the model to a full commit hash")
+        if self.precision not in {"bf16", "fp16"}:
+            raise ValueError("Unsupported precision")
+
+    @property
+    def pair(self) -> str:
+        return f"{self.source}_to_{self.target}"
+
+
+@dataclass(frozen=True)
+class PlanStore:
+    root: Path
+
+    def path(self, key: Identity) -> Path:
+        model = re.sub(r"[^a-zA-Z0-9_-]", "_", key.model)
+        return self.root / model / f"{key.pair}.safetensors"
+
+    @staticmethod
+    def _checked(tensors: dict[str, Tensor]) -> dict[str, Tensor]:
+        if not all(torch.isfinite(value).all() for value in tensors.values()):
+            raise ValueError("Non-finite model data")
+        return tensors
+
+    def save(self, key: Identity, plan: Plan) -> None:
+        path = self.path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        options = plan.actuator.options
+        metadata = {
+            "identity": json.dumps(asdict(key), sort_keys=True),
+            "layer": str(plan.index),
+            "bias": str(options.probe.bias),
+            "limit": str(options.limit),
+            "schema": "1",
+        }
+        tensors = {
+            "normal": options.probe.normal,
+            "vectors": options.vectors,
+            "basis": plan.actuator.protection.basis,
+            "center": plan.policy.center,
+            "scale": plan.policy.scale,
+            "drift": plan.policy.drift,
+            "gain": plan.policy.gain,
+        }
+        if not math.isfinite(options.limit) or not math.isfinite(options.probe.bias):
+            raise ValueError("Invalid steering parameters")
+        data = self._checked(
+            {name: value.detach().cpu().contiguous() for name, value in tensors.items()}
+        )
+        with NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            staging = Path(file.name)
+        try:
+            save_file(data, str(staging), metadata=metadata)
+            staging.replace(path)
+        finally:
+            staging.unlink(missing_ok=True)
+
+    def load(self, key: Identity, device: torch.device) -> Plan:
+        open_plan = cast(Callable[..., safe_open], safe_open)
+        with open_plan(str(self.path(key)), framework="pt", device="cpu") as file:
+            meta = file.metadata() or {}
+            if meta.get("schema") != "1" or json.loads(
+                meta.get("identity", "{}")
+            ) != asdict(key):
+                raise ValueError(
+                    "Plan identity does not match model, revision, languages or precision"
+                )
+            data = self._checked({name: file.get_tensor(name) for name in file.keys()})
+        weights = {name: value.to(device) for name, value in data.items()}
+        probe = LanguageProbe(weights["normal"], float(meta["bias"]))
+        options = Alternatives(weights["vectors"], probe, float(meta["limit"]))
+        policy = Policy(
+            weights["center"], weights["scale"], weights["drift"], weights["gain"]
+        )
+        return Plan(
+            int(meta["layer"]), Actuator(options, Protection(weights["basis"])), policy
+        )
