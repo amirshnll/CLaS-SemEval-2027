@@ -1,0 +1,158 @@
+import argparse
+import json
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+import torch
+
+from steering.competition import Model, Track
+from steering.decoder import Precision, Runtime
+from steering.experiment import Experiment, Settings
+from steering.monitor import Monitor
+from steering.policy import Action
+from steering.store import PlanStore
+
+
+@dataclass(frozen=True)
+class Command:
+    mode: str
+    model: Model
+    track: str
+    t3_target: str
+    source: str | None
+    target: str | None
+    device: int
+    precision: Precision
+    batch: int
+    reports: Path
+    plans: Path
+    shard: int
+    shards: int
+    train_dir: Path = Path("data/train")
+    calibration_dir: Path = Path("data/calibration")
+    contrasts: Path | None = Path("contrasts.tsv")
+    samples: int = 16
+    questions: int = 8
+    horizon: int = 16
+    layers: list[int] | None = None
+    questions_dir: Path = Path("data/validation")
+    out: Path = Path("outputs")
+    limit: int = 1024
+    action: str | None = None
+
+    @classmethod
+    def parse(cls, args: Sequence[str] | None = None) -> "Command":
+        parser = argparse.ArgumentParser()
+        modes = parser.add_subparsers(dest="mode", required=True)
+        for mode in ("prepare", "generate"):
+            sub = modes.add_parser(mode)
+            sub.add_argument("--model", required=True, type=Model, choices=list(Model))
+            sub.add_argument("--track", required=True, choices=["t1", "t2", "t3"])
+            sub.add_argument("--t3-target", default="ja", choices=["ja", "de", "ru"])
+            sub.add_argument("--source")
+            sub.add_argument("--target")
+            sub.add_argument("--device", type=int, default=0)
+            sub.add_argument(
+                "--precision",
+                type=Precision,
+                choices=list(Precision),
+                default=Precision.BF16,
+            )
+            sub.add_argument("--batch", type=int, default=2)
+            sub.add_argument("--reports", type=Path, default=Path("reports"))
+            sub.add_argument("--plans", type=Path, default=Path("plans"))
+            sub.add_argument("--shard", type=int, default=0)
+            sub.add_argument("--shards", type=int, default=1)
+            if mode == "prepare":
+                sub.add_argument("--train-dir", type=Path, default=Path("data/train"))
+                sub.add_argument(
+                    "--calibration-dir",
+                    type=Path,
+                    required=True,
+                    help="Development questions only, one file per source language",
+                )
+                sub.add_argument(
+                    "--contrasts", type=Path, default=Path("contrasts.tsv")
+                )
+                sub.add_argument(
+                    "--no-protection",
+                    dest="contrasts",
+                    action="store_const",
+                    const=None,
+                )
+                sub.add_argument("--samples", type=int, default=16)
+                sub.add_argument("--questions", type=int, default=8)
+                sub.add_argument("--horizon", type=int, default=16)
+                sub.add_argument("--layers", nargs="+", type=int)
+            else:
+                sub.add_argument("--questions-dir", type=Path, required=True)
+                sub.add_argument("--out", type=Path, required=True)
+                sub.add_argument("--limit", type=int, default=1024)
+                sub.add_argument(
+                    "--action", choices=[action.name.lower() for action in Action]
+                )
+        return cls(**vars(parser.parse_args(args)))
+
+    def pairs(self) -> list[tuple[str, str]]:
+        pairs = Track(self.track, self.t3_target).partition(self.shard, self.shards)
+        matches = [
+            (s, t)
+            for s, t in pairs
+            if self.source in (None, s) and self.target in (None, t)
+        ]
+        if not matches:
+            raise ValueError("No matching language pairs in this shard")
+        return matches
+
+    def run(self) -> None:
+        settings = Settings(
+            self.model, self.precision, Track(self.track, self.t3_target), self.batch
+        )
+        settings.validate_limit(self.limit)
+        keys = [self.model.identity(s, t, self.precision) for s, t in self.pairs()]
+        store = PlanStore(self.plans)
+        if self.mode == "generate":
+            missing = [store.path(k) for k in keys if not store.path(k).is_file()]
+            if missing:
+                raise FileNotFoundError(
+                    f"Prepare {len(missing)} missing plans first, starting with {missing[0]}"
+                )
+        elif self.samples < 4 or self.questions < 2 or self.horizon < 2:
+            raise ValueError(
+                "Need four aligned texts, two calibration prompts and a horizon of at least two"
+            )
+        now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        root = self.reports / f"{now}_{self.mode}_gpu{self.device}"
+        root.mkdir(parents=True)
+        print(f"Reports: {root}", flush=True)
+        details = asdict(self) | {"revision": self.model.revision, "pairs": len(keys)}
+        (root / "run.json").write_text(
+            json.dumps(details, default=str, indent=2), encoding="utf-8"
+        )
+        device = torch.device("cuda", self.device)
+        with Monitor(root).stage("model_load"):
+            runtime = Runtime.load(
+                self.model.value, self.model.revision, self.precision, device
+            )
+        experiment = Experiment(runtime, settings, store, root)
+        layers = self.layers or [runtime.decoder.depth * i // 8 for i in (2, 4, 5, 6)]
+        for i, key in enumerate(keys, 1):
+            print(f"{i}/{len(keys)} {key.pair}", flush=True)
+            if self.mode == "prepare":
+                experiment.prepare(
+                    key,
+                    self.train_dir,
+                    self.calibration_dir,
+                    self.contrasts,
+                    self.samples,
+                    self.questions,
+                    self.horizon,
+                    layers,
+                )
+            else:
+                action = Action[self.action.upper()] if self.action else None
+                experiment.generate(
+                    key, self.questions_dir, self.out, self.limit, action
+                )
