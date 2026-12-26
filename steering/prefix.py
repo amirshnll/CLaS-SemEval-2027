@@ -6,7 +6,9 @@ import torch
 from torch import Tensor, nn
 
 from steering.decoder import Decoder, Tokens
+from steering.features import Protection
 from steering.hooks import Edit
+from steering.pooling import ResidualPool
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,37 @@ class Search:
         score = language - 1.1 * repeated / lengths - 0.04 * costs
         score.masked_fill_(lengths < 2, -3.0)
         return (score - score[:, :1]).mean(0)
+
+    def select(
+        self,
+        layers: list[int],
+        raw: tuple[Tokens, Tokens],
+        prompts: Tokens,
+        contrasts: tuple[Tokens, Tokens] | None,
+    ) -> tuple[Prefix | None, dict[int, list[float]]]:
+        source, target = (
+            ResidualPool.collect(self.decoder, texts, layers) for texts in raw
+        )
+        protection: dict[int, Protection] = {}
+        if contrasts is not None:
+            left, right = (
+                ResidualPool.collect(self.decoder, texts, layers) for texts in contrasts
+            )
+            protection = {i: Protection.fit(left[i] - right[i], 4) for i in layers}
+        scores: dict[int, list[float]] = {}
+        best: Prefix | None = None
+        highest = 0.0
+        for index in layers:
+            delta = (target[index] - source[index]).mean(0)
+            if index in protection:
+                delta = protection[index].apply(delta)
+            candidate, values = self.evaluate(index, delta, prompts)
+            scores[index] = values.tolist()
+            gain = max(scores[index])
+            if gain > highest:
+                best = candidate
+                highest = gain
+        return best, scores
 
     def evaluate(
         self, layer: int, delta: Tensor, batch: Tokens

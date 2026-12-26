@@ -38,12 +38,13 @@ class TestExperiment:
         reports = tmp_path / "reports"
         job = Experiment(processor, settings, plan_store, reports)
         job.prepare(key, root, questions, contrasts, 4, 2, 4, [4, 6])
+        assert (reports / key.pair / "prefix.json").is_file()
         job.generate(key, questions, tmp_path / "outputs", 4)
         result = json.loads((tmp_path / "outputs/en_to_fa.json").read_text())
         assert len(result["results"]) == 2
         assert result["results"][0]["input"] == "  What is gravity?"
         assert result["model"] == str(model)
-        for stage in ("discovery", "calibration", "generation"):
+        for stage in ("discovery", "prefix", "calibration", "generation"):
             summary = json.loads(
                 (reports / key.pair / stage / "summary.json").read_text()
             )

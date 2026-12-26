@@ -15,6 +15,7 @@ from steering.discovery import Discovery
 from steering.monitor import Monitor
 from steering.outcomes import Vocabulary
 from steering.policy import Action
+from steering.prefix import Search
 from steering.store import Identity, PlanStore
 
 
@@ -106,9 +107,11 @@ class Experiment:
         decoder = self.runtime.decoder
         with self._stage(key, "discovery"):
             left, right = Corpus(train).parallel(key.source, key.target, samples)
+            raw = (self.runtime.encode(left, False), self.runtime.encode(right, False))
+            paired = self._contrasts(contrasts)
             words = Vocabulary.fit(
-                self.runtime.encode(left, False).ids,
-                self.runtime.encode(right, False).ids,
+                raw[0].ids,
+                raw[1].ids,
                 int(decoder.model.config.vocab_size),
                 list(self.runtime.tokenizer.all_special_ids),
             )
@@ -116,7 +119,7 @@ class Experiment:
                 self.runtime.encode(left),
                 self.runtime.encode(right),
                 layers,
-                self._contrasts(contrasts),
+                paired,
             )
             self._report(
                 key,
@@ -127,10 +130,28 @@ class Experiment:
                     "protected_rank": selected.protection.basis.size(0),
                 },
             )
+        prompts = Corpus(calibration).lines(key.source)[:questions]
+        with self._stage(key, "prefix"):
+            search = Search(decoder, words.evidence)
+            initial, scores = search.select(
+                layers,
+                raw,
+                self.runtime.encode(prompts[: min(4, self.settings.batch)]),
+                paired,
+            )
+            self._report(
+                key,
+                "prefix",
+                {
+                    "layer": initial.layer if initial else None,
+                    "steps": initial.steps if initial else 0,
+                    "scales": search.strengths,
+                    "scores": scores,
+                },
+            )
         with self._stage(key, "calibration"):
-            prompts = Corpus(calibration).lines(key.source)[:questions]
             result = Calibrator(decoder, words, selected).fit(
-                self._batches(prompts), horizon
+                self._batches(prompts), horizon, initial
             )
             self.store.save(key, result.plan)
             self._report(
@@ -165,6 +186,7 @@ class Experiment:
                 with plan.intervene(decoder, action) as controller:
                     generated = decoder.generate(batch, limit)
                 counts.update(controller.counts())
+                counts["prefix"] += controller.primed
                 answers.extend(self.runtime.decode(generated))
                 tokens += int(generated.ne(decoder.pad).sum())
             elapsed = monotonic() - started
