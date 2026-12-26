@@ -49,26 +49,27 @@ class PulseBatch:
 
     @classmethod
     def expand(cls, tokens: Tokens, choices: Sequence[Prefix]) -> "PulseBatch":
-        if len({c.layer for c in choices}) != 1:
-            raise ValueError("All candidates must use one layer")
-        n = len(tokens.ids)
         copies = len(choices)
-        vectors = torch.stack([c.vector for c in choices]).repeat(n, 1)
-        steps = torch.tensor([c.steps for c in choices], device=vectors.device).repeat(
-            n
-        )
         content = tokens.content
-        scales = None
-        if any(c.context for c in choices):
-            if content is None or not content.any(1).all():
-                raise ValueError("Missing question token mask")
-            scales = vectors.new_tensor([c.context for c in choices]).repeat(n)
         batch = Tokens(
             tokens.ids.repeat_interleave(copies, 0),
             tokens.mask.repeat_interleave(copies, 0),
             content.repeat_interleave(copies, 0) if content is not None else None,
         )
-        return cls(batch, vectors, steps, scales, max(c.steps for c in choices))
+        return cls.paired(batch, list(choices) * len(tokens.ids))
+
+    @classmethod
+    def paired(cls, tokens: Tokens, choices: Sequence[Prefix]) -> "PulseBatch":
+        if len(choices) != len(tokens.ids) or len({c.layer for c in choices}) != 1:
+            raise ValueError("Provide one prefix per prompt at one layer")
+        vectors = torch.stack([c.vector for c in choices])
+        steps = torch.tensor([c.steps for c in choices], device=vectors.device)
+        scales = None
+        if any(c.context for c in choices):
+            if tokens.content is None or not tokens.content.any(1).all():
+                raise ValueError("Missing question token mask")
+            scales = vectors.new_tensor([c.context for c in choices])
+        return cls(tokens, vectors, steps, scales, max(c.steps for c in choices))
 
     @contextmanager
     def apply(self, block: nn.Module) -> Iterator[None]:
