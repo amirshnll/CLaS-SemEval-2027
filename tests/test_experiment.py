@@ -37,8 +37,14 @@ class TestExperiment:
         plan_store = PlanStore(tmp_path / "plans")
         reports = tmp_path / "reports"
         job = Experiment(processor, settings, plan_store, reports)
-        job.prepare(key, root, questions, contrasts, 4, 2, 4, [4, 6])
-        assert (reports / key.pair / "prefix.json").is_file()
+        calibration = tmp_path / "calibration"
+        calibration.mkdir()
+        (calibration / "en.txt").write_text(
+            "Why is ice cold?\nWhat causes rain?\nWhere is the Nile?\n"
+        )
+        job.prepare(key, root, calibration, contrasts, 4, 3, 4, [4, 6])
+        prefix = json.loads((reports / key.pair / "prefix.json").read_text())
+        assert prefix["questions"] == 3
         job.generate(key, questions, tmp_path / "outputs", 4)
         result = json.loads((tmp_path / "outputs/en_to_fa.json").read_text())
         assert len(result["results"]) == 2

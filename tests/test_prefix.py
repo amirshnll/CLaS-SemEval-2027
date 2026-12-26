@@ -1,14 +1,17 @@
 from pathlib import Path
 
+import pytest
 import torch
 from torch import nn
 
 from steering.calibration import Plan
 from steering.controller import Actuator, Controller
+from steering.decoder import Tokens
 from steering.features import Protection
 from steering.policy import Action, Alternatives, LanguageProbe, Policy
 from steering.prefix import Prefix, Search
 from steering.store import Identity, PlanStore
+from tests.models import TestModels
 
 
 class TestPrefix:
@@ -56,3 +59,27 @@ class TestPrefix:
         assert not controller(x).any()
         assert not controller(x).any()
         assert controller(x).any()
+
+    def test_each_prompt_has_equal_weight_across_uneven_batches(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        decoder = TestModels.decoder("cohere2", 16)
+
+        def generate(batch: Tokens, limit: int) -> torch.Tensor:
+            variants = torch.tensor([[[1, 2], [3, 4]], [[3, 4], [1, 2]]])
+            return variants[batch.ids[::2, 0]].flatten(0, 1)
+
+        monkeypatch.setattr(decoder, "generate", generate)
+        search = Search(
+            decoder, torch.tensor([0.0, -1.0, -1.0, 1.0, 1.0]), strengths=(0.0, 1.0)
+        )
+        first = Tokens(torch.zeros(2, 1, dtype=torch.long), torch.ones(2, 1))
+        last = Tokens(torch.ones(1, 1, dtype=torch.long), torch.ones(1, 1))
+        delta = torch.ones(16)
+        prefix, scores = search.evaluate(0, delta, [first, last])
+        assert scores.tolist() == pytest.approx([0.0, 2 / 3 - 0.04])
+        assert torch.equal(prefix.vector, delta)
+        _, reversed_scores = search.evaluate(0, delta, [last, first])
+        assert torch.allclose(scores, reversed_scores)
+        with pytest.raises(ValueError, match="calibration"):
+            search.evaluate(0, delta, [])

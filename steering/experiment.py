@@ -136,13 +136,14 @@ class Experiment:
             initial, scores = search.select(
                 layers,
                 raw,
-                self.runtime.encode(prompts[: min(4, self.settings.batch)]),
+                list(self._batches(prompts)),
                 paired,
             )
             self._report(
                 key,
                 "prefix",
                 {
+                    "questions": len(prompts),
                     "layer": initial.layer if initial else None,
                     "steps": initial.steps if initial else 0,
                     "scales": search.strengths,

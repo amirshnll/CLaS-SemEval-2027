@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -56,7 +56,7 @@ class Search:
         self,
         layers: list[int],
         raw: tuple[Tokens, Tokens],
-        prompts: Tokens,
+        prompts: Sequence[Tokens],
         contrasts: tuple[Tokens, Tokens] | None,
     ) -> tuple[Prefix | None, dict[int, list[float]]]:
         source, target = (
@@ -84,19 +84,32 @@ class Search:
         return best, scores
 
     def evaluate(
-        self, layer: int, delta: Tensor, batch: Tokens
+        self, layer: int, delta: Tensor, batches: Sequence[Tokens]
     ) -> tuple[Prefix, Tensor]:
         scales = delta.new_tensor(self.strengths)
+        shifts = scales[:, None] * delta
+        scores = torch.zeros_like(scales)
+        count = 0
+        for batch in batches:
+            size = len(batch.ids)
+            scores += self._batch_scores(layer, shifts, scales, batch) * size
+            count += size
+        if not count:
+            raise ValueError("No calibration questions")
+        scores /= count
+        best = int(scores.argmax())
+        return Prefix(layer, self.steps, shifts[best].clone()), scores
+
+    def _batch_scores(
+        self, layer: int, shifts: Tensor, scales: Tensor, batch: Tokens
+    ) -> Tensor:
         copies = len(scales)
         branches = Tokens(
             batch.ids.repeat_interleave(copies, 0),
             batch.mask.repeat_interleave(copies, 0),
         )
-        shifts = scales[:, None] * delta
         prefix = Prefix(layer, self.steps, shifts.repeat(len(batch.ids), 1))
         with prefix.apply(self.decoder.layer(layer).block):
             generated = self.decoder.generate(branches, self.steps + 6)
         ids = generated.view(len(batch.ids), copies, -1)
-        scores = self.score(ids, self.evidence, self.decoder.pad, scales)
-        best = int(scores.argmax())
-        return Prefix(layer, self.steps, shifts[best].clone()), scores
+        return self.score(ids, self.evidence, self.decoder.pad, scales)
