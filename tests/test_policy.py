@@ -1,5 +1,6 @@
 import torch
-from steering.policy import Action, Policy, LanguageProbe, Alternatives
+
+from steering.policy import Action, Alternatives, LanguageProbe, Policy
 
 
 class TestInterventions:

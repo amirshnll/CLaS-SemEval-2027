@@ -1,5 +1,6 @@
 import torch
-from steering.outcomes import Vocabulary, Outcomes
+
+from steering.outcomes import Outcomes, Vocabulary
 
 
 class TestVocabulary:

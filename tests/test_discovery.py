@@ -1,10 +1,10 @@
 import torch
-from transformers import LlamaConfig, LlamaForCausalLM
 
 from steering.decoder import Decoder, Tokens
 from steering.discovery import Components, Discovery
 from steering.hooks import Sample
 from steering.outcomes import Vocabulary
+from tests.models import TestModels
 
 
 def batch(ids: list[list[int]]) -> Tokens:
@@ -33,19 +33,7 @@ class TestComponents:
     @staticmethod
     def model() -> Decoder:
         torch.manual_seed(41)
-        return Decoder(
-            LlamaForCausalLM(
-                LlamaConfig(
-                    vocab_size=20,
-                    hidden_size=16,
-                    intermediate_size=32,
-                    num_hidden_layers=2,
-                    num_attention_heads=2,
-                    num_key_value_heads=2,
-                )
-            ),
-            0,
-        )
+        return TestModels.decoder("llama", 20)
 
     def test_patches_and_traces_real_decoder_without_leaking_hooks(self) -> None:
         decoder = self.model()

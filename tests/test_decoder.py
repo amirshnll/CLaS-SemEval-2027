@@ -1,13 +1,9 @@
 import pytest
 import torch
-from transformers import (
-    LlamaForCausalLM,
-    LlamaConfig,
-    Cohere2Config,
-    Cohere2ForCausalLM,
-)
-from steering.decoder import Decoder, Precision, Tokens
-from steering.hooks import Recorder, Edit
+
+from steering.decoder import Precision, Tokens
+from steering.hooks import Edit, Recorder
+from tests.models import TestModels
 
 
 class TestDecoder:
@@ -16,35 +12,8 @@ class TestDecoder:
         self, architecture: str
     ) -> None:
         torch.manual_seed(7)
-        if architecture == "llama":
-            model = LlamaForCausalLM(
-                LlamaConfig(
-                    vocab_size=50,
-                    hidden_size=32,
-                    intermediate_size=64,
-                    num_hidden_layers=2,
-                    num_attention_heads=4,
-                    num_key_value_heads=2,
-                    pad_token_id=0,
-                    eos_token_id=49,
-                )
-            )
-        else:
-            model = Cohere2ForCausalLM(
-                Cohere2Config(
-                    vocab_size=50,
-                    hidden_size=32,
-                    intermediate_size=64,
-                    num_hidden_layers=2,
-                    num_attention_heads=4,
-                    num_key_value_heads=2,
-                    head_dim=8,
-                    pad_token_id=0,
-                    eos_token_id=49,
-                    layer_types=["full_attention", "full_attention"],
-                )
-            )
-        engine = Decoder(model.eval(), 0)
+        engine = TestModels.decoder(architecture, 50, 32)
+
         layer = engine.layer(0)
         recorder = Recorder(layer)
         batch = Tokens(

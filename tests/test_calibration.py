@@ -1,32 +1,19 @@
 import pytest
 import torch
-from transformers import LlamaConfig, LlamaForCausalLM
 
 from steering.calibration import Calibrator
-from steering.decoder import Decoder, Tokens
+from steering.decoder import Tokens
 from steering.discovery import Discovery
 from steering.outcomes import Vocabulary
 from steering.policy import Action
+from tests.models import TestModels
 
 
 class TestCalibrator:
     def test_paired_rollouts_stay_finite_and_restore_model(self) -> None:
         torch.manual_seed(19)
-        decoder = Decoder(
-            LlamaForCausalLM(
-                LlamaConfig(
-                    vocab_size=25,
-                    hidden_size=16,
-                    intermediate_size=32,
-                    num_hidden_layers=2,
-                    num_attention_heads=2,
-                    num_key_value_heads=2,
-                    eos_token_id=24,
-                    pad_token_id=0,
-                )
-            ),
-            0,
-        )
+        decoder = TestModels.decoder("llama", 25)
+
         source = Tokens(
             torch.tensor([[1, i, 4] for i in range(2, 8)]),
             torch.ones(6, 3, dtype=torch.long),

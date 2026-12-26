@@ -1,7 +1,10 @@
+from typing import cast
+
 import pytest
 import torch
 from torch import Tensor, nn
-from steering.hooks import Layer, Recorder, Edit, Patch
+
+from steering.hooks import Edit, Layer, Patch, Recorder
 
 
 class Block(nn.Module):
@@ -13,7 +16,11 @@ class Block(nn.Module):
         self.self_attn.o_proj = nn.Identity()
 
     def forward(self, x: Tensor) -> Tensor:
-        return self.mlp.down_proj(x * 2) + self.self_attn.o_proj(x)
+        return cast(
+            Tensor,
+            self.get_submodule("mlp.down_proj")(x * 2)
+            + self.get_submodule("self_attn.o_proj")(x),
+        )
 
 
 class TestRecorder:
@@ -34,14 +41,16 @@ class TestRecorder:
         with pytest.raises(RuntimeError), Recorder(Layer(block, 2)).record():
             raise RuntimeError("interrupted")
         assert not block._forward_hooks
-        assert not block.self_attn.o_proj._forward_pre_hooks
+        assert not block.get_submodule("self_attn.o_proj")._forward_pre_hooks
 
 
 class TestCausalPatch:
     def test_patch_only_selected_neuron_and_last_token(self) -> None:
         block = Block()
         x = torch.ones(2, 3, 4)
-        with Patch(block.mlp.down_proj, torch.tensor([1]), torch.zeros(2, 4)).apply():
+        with Patch(
+            block.get_submodule("mlp.down_proj"), torch.tensor([1]), torch.zeros(2, 4)
+        ).apply():
             result = block(x)
         assert result[0, -1].tolist() == [3.0, 1.0, 3.0, 3.0]
         assert torch.equal(result[:, :-1], 3 * x[:, :-1])
