@@ -1,0 +1,14 @@
+GPU: 2× NVIDIA Tesla V100S PCIe 32GB HBM2 (64GB total, 32GB per GPU)
+RAM: 90GB (86.3 GiB visible to Ubuntu)
+CPU: 30 vCore, Intel Xeon Gold 6226R @ 2.90 GHz
+Storage: 800GB NVMe (OVH specification, exposed as a virtual QEMU disk)
+OVH Instance: t2-90
+OS: Ubuntu 24.04.4 LTS (x86_64)
+Linux Kernel: 6.8.0-136-generic
+NVIDIA Driver: 580.196.07 (580-server, DKMS)
+CUDA Toolkit: 12.0 (nvcc V12.0.140)
+CUDA Runtime Tested: 12.0
+CUDA Driver API: 13.0 as reported by nvidia-smi (Volta toolkit support ends at 12.x)
+Compute Capability: 7.0 (Volta, sm_70)
+Native BF16: Unsupported
+CUDA Verification: GPU 0 and GPU 1 each passed a kernel execution and result check.
