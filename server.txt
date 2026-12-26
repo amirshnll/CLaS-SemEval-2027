@@ -37,3 +37,17 @@ Model: CohereLabs/tiny-aya-global
 Revision: 4694bd755a1e47bc65376ea9bc8d822d6911f4c1
 model-00001-of-00002.safetensors SHA256: 0590022d0efe06f12e08e1e94302f069dff404341b426f7435c6303725635fb1
 model-00002-of-00002.safetensors SHA256: 2ac3809931d113785058809f27775620e0b8aec6fbc7e163c9c09c08b5f90dab
+
+Official Model
+Model: meta-llama/Llama-3.1-8B-Instruct
+Revision: 0e9e39f249a16976918f6564b8830bc894c89659
+model-00001-of-00004.safetensors SHA256: 2b1879f356aed350030bb40eb45ad362c89d9891096f79a3ab323d3ba5607668
+model-00002-of-00004.safetensors SHA256: 09d433f650646834a83c580877bd60c6d1f88f7755305c12576b5c7058f9af15
+model-00003-of-00004.safetensors SHA256: fc1cdddd6bfa91128d6e94ee73d0ce62bfcdb7af29e978ddcab30c66ae9ea7fa
+model-00004-of-00004.safetensors SHA256: 92ecfe1a2414458b4821ac8c13cf8cb70aed66b5eea8dc5ad9eeb4ff309d6d7b
+
+Language Identification Model
+Model: facebook/fasttext-language-identification
+Revision: 3af127d4124fc58b75666f3594bb5143b9757e78
+model.bin SHA256: 8ded5749a2ad79ae9ab7c9190c7c8b97ff20d54ad8b9527ffa50107238fc7f6a
+fasttext-wheel: 0.9.2
