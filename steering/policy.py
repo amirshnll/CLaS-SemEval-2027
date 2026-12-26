@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import cast
 
 import torch
 from torch import Tensor
@@ -57,7 +58,9 @@ class Policy:
     def _regress(inputs: Tensor, targets: Tensor) -> Tensor:
         penalty = torch.eye(inputs.size(1), device=inputs.device)
         penalty[-1, -1] = 0
-        return torch.linalg.solve(inputs.T @ inputs + penalty, inputs.T @ targets)
+        return cast(
+            Tensor, torch.linalg.solve(inputs.T @ inputs + penalty, inputs.T @ targets)
+        )
 
     @staticmethod
     def _features(z: Tensor, risk: Tensor) -> Tensor:

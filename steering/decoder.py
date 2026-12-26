@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import cast
+from typing import Callable, cast
 
 import torch
 from torch import Tensor
@@ -40,7 +40,8 @@ class Tokens:
 
 class Decoder:
     def __init__(self, model: PreTrainedModel, pad: int) -> None:
-        self.model = model.eval()
+        model.train(False)
+        self.model = model
         self.pad = pad
         self.depth = int(model.config.num_hidden_layers)
 
@@ -66,7 +67,8 @@ class Decoder:
 
     @torch.inference_mode()
     def generate(self, batch: Tokens, limit: int = 1024) -> Tensor:
-        result = self.model.generate(
+        generate = cast(Callable[..., Tensor], self.model.generate)
+        result = generate(
             input_ids=batch.ids,
             attention_mask=batch.mask,
             do_sample=False,
@@ -77,7 +79,7 @@ class Decoder:
             no_repeat_ngram_size=0,
             return_dict_in_generate=False,
         )
-        return cast(Tensor, result)[:, batch.ids.size(1) :]
+        return result[:, batch.ids.size(1) :]
 
 
 @dataclass(frozen=True)
@@ -91,9 +93,10 @@ class Runtime:
         cls, model_id: str, revision: str, precision: Precision, device: torch.device
     ) -> "Runtime":
         dtype = precision.check(torch.cuda.get_device_capability(device)[0])
-        tokenizer = AutoTokenizer.from_pretrained(
-            model_id, revision=revision, padding_side="left"
+        load_tokenizer = cast(
+            Callable[..., PreTrainedTokenizerBase], AutoTokenizer.from_pretrained
         )
+        tokenizer = load_tokenizer(model_id, revision=revision, padding_side="left")
         if tokenizer.pad_token_id is None:
             tokenizer.pad_token = tokenizer.eos_token
         model = AutoModelForCausalLM.from_pretrained(
