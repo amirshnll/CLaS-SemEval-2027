@@ -15,7 +15,7 @@ from steering.discovery import Discovery
 from steering.monitor import Monitor
 from steering.outcomes import Vocabulary
 from steering.policy import Action
-from steering.prefix import Search
+from steering.prefix import Prefix, Search
 from steering.store import Identity, PlanStore
 
 
@@ -177,21 +177,35 @@ class Experiment:
         self.settings.validate_limit(limit)
         decoder = self.runtime.decoder
         with self.stage(key, "generation"):
-            plan = self.store.load(key, self.runtime.device)
+            plan = self.store.resolve(key, self.runtime.device)
             lines = Corpus(questions).lines(key.source)
             answers: list[str] = []
             counts: Counter[str] = Counter()
             tokens = 0
             started = monotonic()
             for batch in self.batches(lines):
-                with plan.intervene(decoder, action, batch) as controller:
-                    generated = decoder.generate(batch, limit)
-                counts.update(controller.counts())
-                counts["prefix"] += controller.primed
+                if isinstance(plan, Prefix):
+                    if action is None:
+                        with plan.apply(decoder.layer(plan.layer).block, batch):
+                            generated = decoder.generate(batch, limit)
+                        counts["prefix"] += len(batch.ids) * min(
+                            plan.steps, generated.size(1)
+                        )
+                    elif action == Action.NONE:
+                        generated = decoder.generate(batch, limit)
+                    else:
+                        raise ValueError("This plan has no continuation controller")
+                else:
+                    with plan.intervene(decoder, action, batch) as controller:
+                        generated = decoder.generate(batch, limit)
+                    counts.update(controller.counts())
+                    counts["prefix"] += controller.primed
                 answers.extend(self.runtime.decode(generated))
                 tokens += int(generated.ne(decoder.pad).sum())
             elapsed = monotonic() - started
             method = "adaptive" if action is None else action.name.lower()
+            if action is None and isinstance(plan, Prefix):
+                method = "prefix"
             Submission(out, self.settings.track, key.model, method).write(
                 key.source, key.target, lines, answers
             )

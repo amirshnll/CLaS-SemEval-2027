@@ -85,6 +85,35 @@ class PlanStore:
             tensors["prefix"] = plan.prefix.vector
         if not math.isfinite(options.limit) or not math.isfinite(options.probe.bias):
             raise ValueError("Invalid steering parameters")
+        self._write(path, metadata, tensors)
+
+    @staticmethod
+    def _validate(prefix: Prefix) -> None:
+        if (
+            prefix.layer < 0
+            or prefix.steps < 1
+            or prefix.vector.ndim != 1
+            or not prefix.vector.numel()
+            or not math.isfinite(prefix.context)
+        ):
+            raise ValueError("Invalid prefix plan")
+
+    def save_prefix(self, key: Identity, prefix: Prefix) -> None:
+        self._validate(prefix)
+        path = self.path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        meta = {
+            "schema": "prefix",
+            "identity": json.dumps(asdict(key), sort_keys=True),
+            "layer": str(prefix.layer),
+            "steps": str(prefix.steps),
+            "context": str(prefix.context),
+        }
+        self._write(path, meta, {"prefix": prefix.vector})
+
+    def _write(
+        self, path: Path, metadata: dict[str, str], tensors: dict[str, Tensor]
+    ) -> None:
         data = self._checked(
             {name: value.detach().cpu().contiguous() for name, value in tensors.items()}
         )
@@ -97,10 +126,16 @@ class PlanStore:
             staging.unlink(missing_ok=True)
 
     def load(self, key: Identity, device: torch.device) -> Plan:
+        result = self.resolve(key, device)
+        if isinstance(result, Prefix):
+            raise TypeError("A controller is required for this operation")
+        return result
+
+    def resolve(self, key: Identity, device: torch.device) -> Plan | Prefix:
         open_plan = cast(Callable[..., safe_open], safe_open)
         with open_plan(str(self.path(key)), framework="pt", device="cpu") as file:
             meta = file.metadata() or {}
-            if meta.get("schema") not in {"1", "2"} or json.loads(
+            if meta.get("schema") not in {"1", "2", "prefix"} or json.loads(
                 meta.get("identity", "{}")
             ) != asdict(key):
                 raise ValueError(
@@ -109,6 +144,15 @@ class PlanStore:
             names = file.keys()
             data = self._checked({name: file.get_tensor(name) for name in names})
         weights = {name: value.to(device) for name, value in data.items()}
+        if meta["schema"] == "prefix":
+            prefix = Prefix(
+                int(meta["layer"]),
+                int(meta["steps"]),
+                weights["prefix"],
+                float(meta["context"]),
+            )
+            self._validate(prefix)
+            return prefix
         probe = LanguageProbe(weights["normal"], float(meta["bias"]))
         options = Alternatives(weights["vectors"], probe, float(meta["limit"]))
         policy = Policy(
