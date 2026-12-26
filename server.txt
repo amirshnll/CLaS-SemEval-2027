@@ -31,3 +31,9 @@ Multilingual Development Model
 Model: Qwen/Qwen2.5-0.5B-Instruct
 Revision: 7ae557604adf67be50417f59c2c2f167def9a775
 model.safetensors SHA256: fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe
+
+Official Model
+Model: CohereLabs/tiny-aya-global
+Revision: 4694bd755a1e47bc65376ea9bc8d822d6911f4c1
+model-00001-of-00002.safetensors SHA256: 0590022d0efe06f12e08e1e94302f069dff404341b426f7435c6303725635fb1
+model-00002-of-00002.safetensors SHA256: 2ac3809931d113785058809f27775620e0b8aec6fbc7e163c9c09c08b5f90dab
