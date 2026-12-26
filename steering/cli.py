@@ -7,12 +7,16 @@ from pathlib import Path
 
 import torch
 
-from steering.competition import Model, Track
+from steering.competition import Corpus, Model, Track
 from steering.decoder import Precision, Runtime
 from steering.experiment import Experiment, Settings
+from steering.language import Detector
+from steering.meaning import Encoder
 from steering.monitor import Monitor
 from steering.policy import Action
+from steering.selection import Development
 from steering.store import PlanStore
+from steering.tuning import Trials, Tuning, Windows
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,8 @@ class Command:
     train_dir: Path = Path("data/train")
     calibration_dir: Path = Path("data/calibration")
     contrasts: Path | None = Path("contrasts.tsv")
+    selection_dir: Path | None = None
+    offset: int = 0
     samples: int = 16
     questions: int = 8
     horizon: int = 16
@@ -82,6 +88,12 @@ class Command:
                     action="store_const",
                     const=None,
                 )
+                sub.add_argument(
+                    "--selection-dir",
+                    type=Path,
+                    help="Use independent development questions for semantic selection",
+                )
+                sub.add_argument("--offset", type=int, default=0)
                 sub.add_argument("--samples", type=int, default=16)
                 sub.add_argument("--questions", type=int, default=8)
                 sub.add_argument("--horizon", type=int, default=16)
@@ -123,6 +135,8 @@ class Command:
             raise ValueError(
                 "Need four aligned texts, two calibration prompts and a horizon of at least two"
             )
+        if self.offset and self.selection_dir is None:
+            raise ValueError("An offset requires semantic selection")
         now = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         root = self.reports / f"{now}_{self.mode}_gpu{self.device}"
         root.mkdir(parents=True)
@@ -138,9 +152,34 @@ class Command:
             )
         experiment = Experiment(runtime, settings, store, root)
         layers = self.layers or [runtime.decoder.depth * i // 8 for i in (2, 4, 5, 6)]
+        tuner: Tuning | None = None
+        previous = ""
+        if self.selection_dir is not None:
+            with Monitor(root).stage("evaluation_models"):
+                tuner = Tuning(
+                    experiment,
+                    Encoder.load(device),
+                    Detector.load(),
+                    Windows(self.offset, self.samples),
+                    tuple(layers),
+                )
         for i, key in enumerate(keys, 1):
             print(f"{i}/{len(keys)} {key.pair}", flush=True)
-            if self.mode == "prepare":
+            if tuner is not None and self.selection_dir is not None:
+                if key.source != previous:
+                    with Monitor(root / key.pair).stage("reference"):
+                        data = Development(
+                            Corpus(self.calibration_dir).lines(key.source)[
+                                : self.questions
+                            ],
+                            Corpus(self.selection_dir).lines(key.source),
+                        )
+                        trials = Trials.load(runtime, tuner.encoder, data)
+                        previous = key.source
+                tuner.prepare(
+                    key, self.train_dir, data, self.contrasts, self.horizon, trials
+                )
+            elif self.mode == "prepare":
                 experiment.prepare(
                     key,
                     self.train_dir,

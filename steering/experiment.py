@@ -49,7 +49,7 @@ class Experiment:
     reports: Path
 
     @contextmanager
-    def _stage(self, key: Identity, name: str) -> Iterator[None]:
+    def stage(self, key: Identity, name: str) -> Iterator[None]:
         if key != self.settings.model.identity(
             key.source, key.target, self.settings.precision
         ):
@@ -60,7 +60,7 @@ class Experiment:
             start = monotonic()
             yield
             torch.cuda.synchronize(device)
-            self._report(
+            self.report(
                 key,
                 name + "/cuda",
                 {
@@ -71,16 +71,16 @@ class Experiment:
                 },
             )
 
-    def _report(self, key: Identity, name: str, values: dict[str, object]) -> None:
+    def report(self, key: Identity, name: str, values: dict[str, object]) -> None:
         path = self.reports / key.pair / f"{name}.json"
         path.write_text(json.dumps(values, indent=2, allow_nan=False), encoding="utf-8")
 
-    def _batches(self, lines: list[str]) -> Iterator[Tokens]:
+    def batches(self, lines: list[str]) -> Iterator[Tokens]:
         size = self.settings.batch
         for offset in range(0, len(lines), size):
             yield self.runtime.encode(lines[offset : offset + size])
 
-    def _contrasts(self, path: Path | None) -> tuple[Tokens, Tokens] | None:
+    def contrasts(self, path: Path | None) -> tuple[Tokens, Tokens] | None:
         if path is None:
             return None
         pairs = [
@@ -105,10 +105,10 @@ class Experiment:
         layers: list[int],
     ) -> None:
         decoder = self.runtime.decoder
-        with self._stage(key, "discovery"):
+        with self.stage(key, "discovery"):
             left, right = Corpus(train).parallel(key.source, key.target, samples)
             raw = (self.runtime.encode(left, False), self.runtime.encode(right, False))
-            paired = self._contrasts(contrasts)
+            paired = self.contrasts(contrasts)
             words = Vocabulary.fit(
                 raw[0].ids,
                 raw[1].ids,
@@ -121,7 +121,7 @@ class Experiment:
                 layers,
                 paired,
             )
-            self._report(
+            self.report(
                 key,
                 "evidence",
                 {
@@ -131,15 +131,15 @@ class Experiment:
                 },
             )
         prompts = Corpus(calibration).lines(key.source)[:questions]
-        with self._stage(key, "prefix"):
+        with self.stage(key, "prefix"):
             search = Search(decoder, words.evidence)
             initial, scores = search.select(
                 layers,
                 raw,
-                list(self._batches(prompts)),
+                list(self.batches(prompts)),
                 paired,
             )
-            self._report(
+            self.report(
                 key,
                 "prefix",
                 {
@@ -150,12 +150,12 @@ class Experiment:
                     "scores": scores,
                 },
             )
-        with self._stage(key, "calibration"):
+        with self.stage(key, "calibration"):
             result = Calibrator(decoder, words, selected).fit(
-                self._batches(prompts), horizon, initial
+                self.batches(prompts), horizon, initial
             )
             self.store.save(key, result.plan)
-            self._report(
+            self.report(
                 key,
                 "calibration",
                 {
@@ -176,14 +176,14 @@ class Experiment:
     ) -> None:
         self.settings.validate_limit(limit)
         decoder = self.runtime.decoder
-        with self._stage(key, "generation"):
+        with self.stage(key, "generation"):
             plan = self.store.load(key, self.runtime.device)
             lines = Corpus(questions).lines(key.source)
             answers: list[str] = []
             counts: Counter[str] = Counter()
             tokens = 0
             started = monotonic()
-            for batch in self._batches(lines):
+            for batch in self.batches(lines):
                 with plan.intervene(decoder, action, batch) as controller:
                     generated = decoder.generate(batch, limit)
                 counts.update(controller.counts())
@@ -195,7 +195,7 @@ class Experiment:
             Submission(out, self.settings.track, key.model, method).write(
                 key.source, key.target, lines, answers
             )
-            self._report(
+            self.report(
                 key,
                 "generation",
                 {
