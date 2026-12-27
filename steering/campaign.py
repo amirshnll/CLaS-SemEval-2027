@@ -1,0 +1,281 @@
+import argparse
+import hashlib
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic, time_ns
+
+import torch
+
+from steering.adaptive import Correction, Option
+from steering.baselines import DiffMean, Lape
+from steering.competition import Corpus, Model, Submission, Track
+from steering.decoder import Precision, Runtime
+from steering.experiment import Settings
+from steering.moments import Profiles
+from steering.monitor import Monitor
+from steering.store import Identity, PlanStore
+from steering.suite import Pair, Suite
+
+
+@dataclass(frozen=True)
+class Archive:
+    answers: Path
+    receipts: Path
+
+    def finished(self, key: Identity, stamp: str) -> bool:
+        name = key.pair + ".json"
+        path = self.answers / name
+        if not path.exists():
+            return False
+        proof = self.receipts / name
+        if not proof.is_file():
+            raise ValueError(f"Unverified existing output at {path}")
+        meta = json.loads(proof.read_text(encoding="utf-8"))
+        if (
+            meta["stamp"] != stamp
+            or meta["sha256"] != hashlib.sha256(path.read_bytes()).hexdigest()
+        ):
+            raise ValueError(f"Changed input or output for {key.pair}")
+        return True
+
+    def publish(
+        self,
+        key: Identity,
+        method: str,
+        track: Track,
+        questions: list[str],
+        answers: list[str],
+        stamp: str,
+        gains: list[float],
+    ) -> None:
+        if (
+            len(questions) != len(gains)
+            or len(questions) != len(answers)
+            or not questions
+        ):
+            raise ValueError("Incomplete generation")
+        self.answers.mkdir(parents=True, exist_ok=True)
+        self.receipts.mkdir(parents=True, exist_ok=True)
+        name = key.pair + ".json"
+        if (self.answers / name).exists():
+            raise FileExistsError(self.answers / name)
+        with TemporaryDirectory(dir=self.answers) as staging:
+            temp = Path(staging)
+            Submission(temp, track, key.model, method).write(
+                key.source, key.target, questions, answers
+            )
+            proof = {
+                "stamp": stamp,
+                "identity": asdict(key),
+                "sha256": hashlib.sha256((temp / name).read_bytes()).hexdigest(),
+                "multipliers": gains,
+            }
+            (self.receipts / name).write_text(
+                json.dumps(proof, indent=2, allow_nan=False), encoding="utf-8"
+            )
+            (temp / name).rename(self.answers / name)
+
+
+@dataclass(frozen=True)
+class RouteBook:
+    options: dict[Pair, Option]
+
+    def get(self, source: str, target: str) -> Option:
+        return self.options[source, target]
+
+    @classmethod
+    def read(
+        cls, path: Path, model: Model, precision: Precision, pairs: list[Pair]
+    ) -> "RouteBook":
+        data = json.loads(path.read_text(encoding="utf-8"))
+        settings = json.loads(path.with_name("run.json").read_text(encoding="utf-8"))
+        if (data["model"], data["revision"], settings["precision"]) != (
+            model.value,
+            model.revision,
+            precision.value,
+        ):
+            raise ValueError("Wrong model, revision or precision for these routes")
+        options = {}
+        for s, t in pairs:
+            k = f"{s}_to_{t}"
+            if k not in data["routes"]:
+                raise ValueError(f"Missing route for {k}")
+            options[s, t] = Option(**data["routes"][k]["option"])
+        return cls(options)
+
+
+@dataclass(frozen=True)
+class Campaign:
+    runtime: Runtime
+    model: Model
+    profiles: Profiles
+    fingerprint: str
+    plans: PlanStore
+    method: str
+    routes: RouteBook | None
+    reference: DiffMean | Lape | None
+    archive: Archive
+    batch: int
+    precision: Precision
+    limit: int
+
+    @staticmethod
+    def track(suite: Suite, pair: Pair) -> Track:
+        names = ["t3", "t2", "t1"] if suite.name == "all" else [suite.name]
+        for name in names:
+            track = Track(name, suite.destination)
+            if pair in track.pairs():
+                return track
+        raise ValueError("Pair outside the requested tracks")
+
+    def stamp(self, key: Identity, track: Track, questions: list[str]) -> str:
+        data: dict[str, object] = {
+            "identity": asdict(key),
+            "method": self.method,
+            "track": asdict(track),
+            "questions": questions,
+            "batch": self.batch,
+            "limit": self.limit,
+            "profiles": self.fingerprint,
+        }
+        if self.routes is not None:
+            data["option"] = asdict(self.routes.get(key.source, key.target))
+            data["plan"] = hashlib.sha256(self.plans.path(key).read_bytes()).hexdigest()
+        if isinstance(self.reference, DiffMean):
+            data["diffmean"] = asdict(self.reference)
+        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+    @torch.inference_mode()
+    def generate(
+        self, key: Identity, questions: list[str]
+    ) -> tuple[list[str], list[float]]:
+        responses: list[str] = []
+        multipliers: list[float] = []
+        decoder = self.runtime.decoder
+        correction = None
+        if self.routes is not None:
+            plan = self.plans.resolve(key, self.runtime.device)
+            correction = Correction(
+                self.runtime, self.profiles, key.source, key.target, plan
+            )
+        for start in range(0, len(questions), self.batch):
+            tokens = self.runtime.encode(questions[start : start + self.batch])
+            if self.routes is not None and correction is not None:
+                option = self.routes.get(key.source, key.target)
+                ids, gains = correction.generate(tokens, option, self.limit)
+                multipliers.extend(gains.tolist())
+            elif self.reference is not None:
+                with self.reference.intervene(
+                    decoder, self.profiles, key.source, key.target
+                ):
+                    ids = decoder.generate(tokens, self.limit)
+                multipliers.extend([1.0] * len(ids))
+            else:
+                raise ValueError("Missing intervention method")
+            responses.extend(self.runtime.decode(ids))
+        return responses, multipliers
+
+    def run(self, suite: Suite, pairs: list[Pair], data: Corpus, out: Path) -> None:
+        for i, pair in enumerate(pairs, 1):
+            source, target = pair
+            key = self.model.identity(source, target, self.precision)
+            track = self.track(suite, pair)
+            questions = data.lines(source)
+            stamp = self.stamp(key, track, questions)
+            if self.archive.finished(key, stamp):
+                print("Verified", key.pair, flush=True)
+                continue
+            with Monitor(out).stage(key.pair):
+                start = monotonic()
+                torch.cuda.reset_peak_memory_stats(self.runtime.device)
+                replies, gains = self.generate(key, questions)
+                self.archive.publish(
+                    key, self.method, track, questions, replies, stamp, gains
+                )
+                info = {
+                    "pair": key.pair,
+                    "answers": len(replies),
+                    "seconds": monotonic() - start,
+                    "peak_bytes": torch.cuda.max_memory_allocated(self.runtime.device),
+                }
+                (out / key.pair / "generation.json").write_text(
+                    json.dumps(info, indent=2), encoding="utf-8"
+                )
+                print(i, len(pairs), info, flush=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", required=True, type=Model)
+    parser.add_argument("--precision", type=Precision, default=Precision.BF16)
+    parser.add_argument("--method", required=True, choices=["v6", "diffmean", "lape"])
+    parser.add_argument("--profiles", required=True, type=Path)
+    parser.add_argument("--plans", type=Path, default=Path("plans"))
+    parser.add_argument("--routes", type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--reports", required=True, type=Path)
+    parser.add_argument("--questions-dir", required=True, type=Path)
+    parser.add_argument("--device", type=int, default=0)
+    parser.add_argument("--track", required=True, choices=["t1", "t2", "t3", "all"])
+    parser.add_argument("--t3-target", default="ja", choices=["ja", "de", "ru"])
+    parser.add_argument("--source")
+    parser.add_argument("--target")
+    parser.add_argument("--batch", type=int, default=35)
+    parser.add_argument("--limit", type=int, default=1024)
+    args = parser.parse_args()
+    model: Model = args.model
+    suite = Suite(args.track, args.t3_target)
+    pairs = [
+        p
+        for p in suite.pairs()
+        if args.source in (None, p[0]) and args.target in (None, p[1])
+    ]
+    if not pairs or (args.method == "v6") != (args.routes is not None):
+        raise ValueError("Check language selection and supply routes only for V6")
+    Settings(
+        model, args.precision, Campaign.track(suite, pairs[0]), args.batch
+    ).validate_limit(args.limit)
+    device = torch.device("cuda", args.device)
+    root = args.reports / str(time_ns())
+    with Monitor(root).stage("setup"):
+        profiles = Profiles.load(args.profiles, model, args.precision, device)
+        fingerprint = hashlib.sha256(args.profiles.read_bytes()).hexdigest()
+        runtime = Runtime.load(model.value, model.revision, args.precision, device)
+        routes = None
+        reference: DiffMean | Lape | None = None
+        if args.method == "v6":
+            routes = RouteBook.read(args.routes, model, args.precision, pairs)
+        elif args.method == "diffmean":
+            reference = DiffMean.for_model(model)
+        else:
+            reference = Lape(Lape.select(profiles.rates))
+        archive = Archive(args.out, args.reports / "receipts")
+        job = Campaign(
+            runtime,
+            model,
+            profiles,
+            fingerprint,
+            PlanStore(args.plans),
+            args.method,
+            routes,
+            reference,
+            archive,
+            args.batch,
+            args.precision,
+            args.limit,
+        )
+        (root / "run.json").write_text(
+            json.dumps(
+                vars(args) | {"revision": model.revision, "fingerprint": fingerprint},
+                default=str,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    job.run(suite, pairs, Corpus(args.questions_dir), root)
+
+
+if __name__ == "__main__":
+    main()
