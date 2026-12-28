@@ -1,0 +1,142 @@
+import json
+from dataclasses import asdict, replace
+from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
+
+import pytest
+import torch
+
+from steering.adaptive import Option
+from steering.campaign import Archive, Campaign, RouteBook
+from steering.competition import Corpus, Model, Track
+from steering.decoder import Precision
+from steering.exit_control import ExitController, ExitPolicy
+from steering.language_fit import Examples
+from steering.recovery import Generation, Recovery
+from steering.retuning import Retuning
+from steering.suite import Suite
+from tests.test_exit_control import monitor
+
+
+def book(path: Path, floor: float = 0.4, /, **updates: object) -> RouteBook:
+    pair = ("de", "sw")
+    key = Model.LLAMA.identity(*pair, "fp16")
+    state = (
+        asdict(key)
+        | {
+            "questions": Examples([f"q{i}" for i in range(28)], []).fingerprints(),
+            "prior": 0.2,
+            "probe": monitor().model.export(),
+        }
+        | updates
+    )
+    route: dict[str, object] = {
+        "option": asdict(Option("stream", 16, 3.5)),
+        "recovery": asdict(Recovery(0.35)),
+        "exit": {"forecast": state, "policy": asdict(ExitPolicy(floor))},
+    }
+    Retuning.save(path, Model.LLAMA, Precision.FP16, {key.pair: route})
+    return RouteBook.read(
+        path / "routes.json", Model.LLAMA, Precision.FP16, [pair], "v7"
+    )
+
+
+def test_only_matching_continuous_recovery_can_use_a_forecast(tmp_path: Path) -> None:
+    routes = book(tmp_path)
+    for field in ("model", "revision", "precision", "source", "target", "questions"):
+        with pytest.raises(ValueError):
+            book(tmp_path, **{field: "invalid"})
+    with pytest.raises(ValueError):
+        replace(routes, recovery={})
+    with pytest.raises(ValueError):
+        replace(
+            routes,
+            options={("de", "sw"): Option("base", 0, 1.0)},
+            recovery={("de", "sw"): Recovery()},
+        )
+    recipe = routes.forecasts["de", "sw"]
+    with pytest.raises(ValueError, match="vocabulary"):
+        recipe.build(torch.device("cpu"), 98, ["de"])
+    with pytest.raises(ValueError, match="overlap"):
+        recipe.build(torch.device("cpu"), 120, [" Q1 "])
+
+
+def test_exit_trace_follows_batch_order_and_only_enters_receipts(
+    tmp_path: Path,
+) -> None:
+    pair = ("de", "sw")
+    key = Model.LLAMA.identity(*pair, "fp16")
+    questions = ["eins", "zwei", "drei"]
+    (tmp_path / "de.txt").write_text("\n".join(questions))
+    plans = Mock()
+    plans.path.return_value = tmp_path / "de.txt"
+    runtime = MagicMock()
+    runtime.device = torch.device("cpu")
+    runtime.tokenizer.__len__.return_value = 120
+    runtime.decode.side_effect = lambda tokens: ["jibu"] * len(tokens)
+    archive = Archive(tmp_path / "answers", tmp_path / "receipts")
+    job = Campaign(
+        runtime,
+        Model.LLAMA,
+        Mock(),
+        "profile",
+        plans,
+        "v7",
+        book(tmp_path),
+        None,
+        archive,
+        2,
+        Precision.FP16,
+        64,
+    )
+    stamp = job.stamp(key, Track("t2"), questions)
+    assert stamp != replace(job, routes=book(tmp_path, 1.0)).stamp(
+        key, Track("t2"), questions
+    )
+    batches = [
+        Generation(torch.ones(n, 32), torch.ones(n), [[] for _ in range(n)])
+        for n in [2, 1]
+    ]
+    with (
+        patch.object(Recovery, "generate", side_effect=batches) as generate,
+        patch.object(
+            ExitController,
+            "readings",
+            side_effect=[
+                [[{"step": 8, "risk": 0.2}], []],
+                [[{"step": 8, "risk": 0.9}]],
+            ],
+        ),
+        patch("torch.cuda.reset_peak_memory_stats"),
+        patch("torch.cuda.max_memory_allocated", return_value=0),
+    ):
+        job.run(Suite("t2", "ja"), [pair], Corpus(tmp_path), tmp_path / "log")
+    first, second = [call.args[-1] for call in generate.call_args_list]
+    assert isinstance(first, ExitController) and first is not second
+    assert first.model is second.model
+    receipt = json.loads((archive.receipts / "de_to_sw.json").read_text())
+    assert receipt["exit"] == [
+        [{"step": 8, "risk": 0.2}],
+        [],
+        [{"step": 8, "risk": 0.9}],
+    ]
+    assert "risk" not in (archive.answers / "de_to_sw.json").read_text()
+
+
+def test_incomplete_exit_trace_cannot_be_published(tmp_path: Path) -> None:
+    key = Model.LLAMA.identity("de", "sw", "fp16")
+    archive = Archive(tmp_path / "answers", tmp_path / "receipts")
+    with pytest.raises(ValueError):
+        archive.publish(
+            key,
+            "v7",
+            Track("t2"),
+            ["eins"],
+            ["jibu"],
+            "stamp",
+            [1.0],
+            None,
+            Recovery(),
+            [[]],
+            [],
+        )

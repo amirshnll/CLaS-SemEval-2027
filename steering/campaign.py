@@ -14,7 +14,9 @@ from steering.branches import Branches
 from steering.competition import Corpus, Model, Submission, Track
 from steering.decoder import Precision, Runtime
 from steering.effects import EffectModel, Feedback
+from steering.exit_control import ExitController
 from steering.experiment import Settings
+from steering.forecast import Forecast
 from steering.moments import Profiles
 from steering.monitor import Monitor
 from steering.recovery import Recovery
@@ -22,6 +24,7 @@ from steering.store import Identity, PlanStore
 from steering.suite import Pair, Suite
 
 Readings = list[list[dict[str, object]]]
+ExitTrace = list[list[dict[str, float]]]
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,7 @@ class Archive:
         readings: Readings | None = None,
         recovery: Recovery | None = None,
         recurrences: list[list[int]] | None = None,
+        exits: ExitTrace | None = None,
     ) -> None:
         if (
             len(questions) != len(gains)
@@ -66,6 +70,8 @@ class Archive:
             or (recovery is None) != (recurrences is None)
             or recurrences is not None
             and (len(recurrences) != len(questions) or readings is not None)
+            or exits is not None
+            and (len(exits) != len(questions) or recovery is None or method != "v7")
             or not questions
         ):
             raise ValueError("Incomplete generation")
@@ -89,6 +95,8 @@ class Archive:
                 if recovery is not None:
                     proof["recovery"] = asdict(recovery)
                     proof["recurrences"] = recurrences
+                    if exits is not None:
+                        proof["exit"] = exits
             else:
                 proof["prefill_multipliers"] = gains
                 proof["feedback"] = readings
@@ -103,6 +111,7 @@ class RouteBook:
     options: dict[Pair, Option]
     feedback: dict[Pair, dict[str, object]] = field(default_factory=dict)
     recovery: dict[Pair, Recovery] = field(default_factory=dict)
+    forecasts: dict[Pair, Forecast] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for pair, config in self.recovery.items():
@@ -113,6 +122,13 @@ class RouteBook:
                 and config.sustain != 1.0
             ):
                 raise ValueError("Only continuous steering can taper")
+        for pair, forecast in self.forecasts.items():
+            if (
+                pair not in self.recovery
+                or self.options[pair].method not in {"stream", "fixed"}
+                or pair != (forecast.identity.source, forecast.identity.target)
+            ):
+                raise ValueError("Exit control requires matching continuous recovery")
 
     def get(self, source: str, target: str) -> Option:
         return self.options[source, target]
@@ -139,6 +155,7 @@ class RouteBook:
         options = {}
         policies: dict[Pair, dict[str, object]] = {}
         recovery: dict[Pair, Recovery] = {}
+        forecasts: dict[Pair, Forecast] = {}
         for s, t in pairs:
             k = f"{s}_to_{t}"
             if k not in data["routes"]:
@@ -153,6 +170,13 @@ class RouteBook:
                 }:
                     raise ValueError("Invalid V7 recovery configuration")
                 recovery[s, t] = Recovery(**config)
+            forecast = data["routes"][k].get("exit")
+            if forecast is not None:
+                if method != "v7" or not isinstance(forecast, dict):
+                    raise ValueError("Invalid V7 exit configuration")
+                forecasts[s, t] = Forecast.read(
+                    forecast, model.identity(s, t, precision)
+                )
             policy = data["routes"][k].get("feedback")
             if policy is not None:
                 fixed = DiffMean.for_model(model)
@@ -163,7 +187,7 @@ class RouteBook:
                         "Feedback requires the calibrated reference direction"
                     )
                 policies[s, t] = EffectModel.read(policy, torch.device("cpu")).export()
-        return cls(options, policies, recovery)
+        return cls(options, policies, recovery, forecasts)
 
 
 @dataclass(frozen=True)
@@ -206,6 +230,8 @@ class Campaign:
                 data["recovery"] = asdict(self.routes.recovery[key.source, key.target])
             if (key.source, key.target) in self.routes.feedback:
                 data["feedback"] = self.routes.feedback[key.source, key.target]
+            if (key.source, key.target) in self.routes.forecasts:
+                data["exit"] = asdict(self.routes.forecasts[key.source, key.target])
             data["plan"] = hashlib.sha256(self.plans.path(key).read_bytes()).hexdigest()
         if isinstance(self.reference, DiffMean):
             data["diffmean"] = asdict(self.reference)
@@ -218,13 +244,23 @@ class Campaign:
         questions: list[str],
         readings: Readings | None = None,
         recurrences: list[list[int]] | None = None,
+        exits: ExitTrace | None = None,
     ) -> tuple[list[str], list[float]]:
         responses: list[str] = []
         multipliers: list[float] = []
         decoder = self.runtime.decoder
         correction = None
         feedback = None
+        forecast = None
+        probe = None
         if self.routes is not None:
+            forecast = self.routes.forecasts.get((key.source, key.target))
+            if forecast is not None:
+                if key != forecast.identity or self.method != "v7":
+                    raise ValueError("Incompatible forecast")
+                probe = forecast.build(
+                    self.runtime.device, len(self.runtime.tokenizer), questions
+                )
             params = self.routes.feedback.get((key.source, key.target))
             if params is not None:
                 feedback = Feedback(EffectModel.read(params, self.runtime.device))
@@ -256,7 +292,16 @@ class Campaign:
                 if recovery is None:
                     ids, gains = correction.generate(tokens, option, self.limit)
                 else:
-                    run = recovery.generate(correction, tokens, option, self.limit)
+                    watch = (
+                        ExitController(probe, forecast.policy)
+                        if forecast is not None and probe is not None
+                        else None
+                    )
+                    run = recovery.generate(
+                        correction, tokens, option, self.limit, watch
+                    )
+                    if watch is not None and exits is not None:
+                        exits.extend(watch.readings())
                     ids, gains = run.tokens, run.gains
                     if recurrences is not None:
                         recurrences.extend(run.events)
@@ -296,7 +341,14 @@ class Campaign:
                 recurrences: list[list[int]] | None = (
                     [] if recovery is not None else None
                 )
-                replies, gains = self.generate(key, questions, readings, recurrences)
+                exits: ExitTrace | None = (
+                    []
+                    if self.routes is not None and pair in self.routes.forecasts
+                    else None
+                )
+                replies, gains = self.generate(
+                    key, questions, readings, recurrences, exits
+                )
                 self.archive.publish(
                     key,
                     self.method,
@@ -308,6 +360,7 @@ class Campaign:
                     readings,
                     recovery,
                     recurrences,
+                    exits,
                 )
                 info = {
                     "pair": key.pair,
