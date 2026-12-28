@@ -176,9 +176,9 @@ class Study:
                     Review(label, tuple(self.evaluator.assess(reference, texts)))
                 )
                 self.save(root / "validation" / (label + ".json"), texts)
-            for start in range(0, len(prompts), self.batch):
+            for start in range(0, len(prompts), tuning.batch):
                 run = self.branches.generate(
-                    prompts[start : start + self.batch], policy, 1024
+                    prompts[start : start + tuning.batch], policy, 1024
                 )
                 answers.extend(self.branches.runtime.decode(run.tokens))
                 readings.extend(run.readings())

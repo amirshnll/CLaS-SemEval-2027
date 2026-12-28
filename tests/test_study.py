@@ -93,3 +93,43 @@ def test_window_experiment_preserves_pairing_across_batches_and_skips_ended_prom
     assert len(rows) == 12
     assert {r["question"] for r in rows if r["active"]} == {0, 2}
     assert [r["factor"] for r in rows[:3]] == [1.0, 0.5, 1.5]
+
+
+def test_feedback_uses_identical_padding_groups_to_the_fixed_baseline(
+    tmp_path: Path,
+) -> None:
+    from steering.effects import Feedback
+
+    tuning = Mock(spec=Retuning)
+    tuning.batch = 4
+    tuning.answers.side_effect = lambda prompts, limit, option: prompts
+    branches = Mock()
+    branches.reference.layer = 4
+    branches.reference.strength = 10.0
+    branches.runtime.decode.side_effect = lambda tokens: tokens
+
+    def generate(prompts: list[str], policy: Feedback, limit: int) -> Mock:
+        result = Mock()
+        result.tokens = prompts
+        result.readings.return_value = [[] for _ in prompts]
+        return result
+
+    branches.generate.side_effect = generate
+    evaluator = Mock()
+    evaluator.assess.return_value = list(grade("mock", 6).rows[:6])
+    prompts = list("abcdef")
+    Study(branches, evaluator, 2).validate(
+        tuning,
+        Option("base", 0, 1.0),
+        Feedback(EffectModel.fit(sample())),
+        prompts,
+        tmp_path,
+    )
+    assert [c.args[0] for c in branches.generate.call_args_list] == [
+        list("abcd"),
+        list("ef"),
+    ]
+    assert (
+        json.loads((tmp_path / "validation" / "feedback.json").read_text())["answers"]
+        == prompts
+    )
