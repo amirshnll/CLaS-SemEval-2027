@@ -99,9 +99,14 @@ class Regulator:
         prior = self.estimates[row]
         language = max(0.6, prior.language)
         if sum(c.isalpha() for c in text) >= 10:
-            correct = self.detector.identify(text) == self.targets[row]
-            language = 0.25 * prior.language + 0.75 * float(correct)
-        repetition = max(repeats, Fidelity.repetition(text), 0.3 if echo else 0.0)
+            detected = self.detector.identify(text)
+            if detected != "unk":
+                correct = detected == self.targets[row]
+                language = 0.25 * prior.language + 0.75 * float(correct)
+        overlap = Fidelity.repetition(text)
+        if not repeats and not echo:
+            overlap *= 0.5
+        repetition = max(repeats, overlap, 0.3 if echo else 0.0)
         fluency = 0.35 * prior.fluency + 0.65 * (1 - repetition)
         relevance = 0.25 * prior.relevance + 0.75 * meaning
         return Expectation(relevance, fluency, language, repetition)

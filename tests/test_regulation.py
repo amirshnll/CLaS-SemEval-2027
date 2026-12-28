@@ -93,3 +93,30 @@ def test_no_language_rescue_from_numbers_and_punctuation_alone() -> None:
     memory.scan(h)
     assert not loop.mix.any()
     detector.identify.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "label,text",
+    [
+        ("unk", "Calculated pressure 0.1 to 0.2 bar (1.5 to 3 psi)"),
+        (
+            "en",
+            "Transport routes and ports. Several transport routes and ports are nearby.",
+        ),
+    ],
+)
+def test_uncertain_language_and_isolated_headings_do_not_trigger_corrections(
+    label: str, text: str
+) -> None:
+    detector = Mock()
+    detector.identify.return_value = label
+    loop = Regulator(("en",), torch.eye(1), [Expectation(0.9, 0.9, 0.8, 0.1)], detector)
+    history = Recurrence(1, torch.device("cpu"), set())
+    for i in range(24):
+        history.observe(torch.tensor([i]))
+    loop.observe(history, [0], [text], torch.eye(1), [0], 24)
+    assert loop.trials[0][0].after == Adjustment()
+    for i in range(24):
+        history.observe(torch.tensor([i + 24]))
+    loop.observe(history, [0], [text], torch.eye(1), [24], 24)
+    assert loop.scale[0] < 1 and loop.mix[0] == 0
