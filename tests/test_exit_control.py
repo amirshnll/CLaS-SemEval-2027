@@ -78,6 +78,16 @@ def test_forecast_needs_continuous_steering() -> None:
 
 
 def test_invalid_forecast_thresholds_are_rejected() -> None:
+    with pytest.raises(ValueError):
+        ExitPolicy(preview=-1.0)
+    with pytest.raises(ValueError):
+        ExitPolicy(floor=0.4, preview=0.0)
+    controller = ExitController(monitor().model, ExitPolicy(preview=0.0))
+    assert controller.ahead is not None
+    history = Recurrence(1, torch.device("cpu"), {0})
+    for i in range(24):
+        history.observe(torch.tensor([51 + i]))
+    assert Recovery(0.35).scale(history, controller).item() == pytest.approx(0.35)
     for floor, low, high in [
         (-0.2, 0.1, 0.5),
         (1.2, 0.1, 0.5),

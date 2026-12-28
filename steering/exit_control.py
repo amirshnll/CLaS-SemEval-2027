@@ -3,7 +3,9 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from steering.anticipation import Preview
 from steering.departure import ExitModel, Windows
+from steering.lookahead import Lookahead
 from steering.recurrence import Recurrence
 
 
@@ -13,12 +15,19 @@ class ExitPolicy:
     low: float = 0.05
     high: float = 0.45
     early: bool = False
+    preview: float | None = None
 
     def __post_init__(self) -> None:
         if (
             not 0 <= self.floor <= 1
             or not 0 < self.low < self.high <= 1
             or not isinstance(self.early, bool)
+            or self.preview is not None
+            and (
+                type(self.preview) not in {float, int}
+                or not 0 <= self.preview <= 10
+                or self.floor != 1
+            )
         ):
             raise ValueError("Invalid exit policy")
 
@@ -27,11 +36,18 @@ class ExitController:
     def __init__(self, model: ExitModel, policy: ExitPolicy) -> None:
         self.model = model
         self.policy = policy
+        self.ahead = (
+            Lookahead(Preview(model.table[:, 0], policy.high), policy.preview)
+            if policy.preview is not None
+            else None
+        )
         self.samples: list[Tensor] = []
         self.level: Tensor | None = None
         self.batch = 0
 
     def adjust(self, history: Recurrence, baseline: Tensor, release: Tensor) -> Tensor:
+        if self.ahead is not None:
+            return baseline
         step = history.step
         if not step:
             self.samples.clear()
@@ -61,6 +77,8 @@ class ExitController:
         return scale
 
     def readings(self) -> list[list[dict[str, float]]]:
+        if self.ahead is not None:
+            return self.ahead.readings()
         if not self.samples:
             return [[] for _ in range(self.batch)]
         return [

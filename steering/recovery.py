@@ -173,5 +173,9 @@ class Recovery:
                     history, correction.difference(layer), self.contrast, self.stable
                 )
                 stack.enter_context(memory.attach(decoder.layer(layer).block))
+            if controller is not None and controller.ahead is not None:
+                ahead = controller.ahead
+                axis = correction.difference(ahead.layer(decoder))
+                stack.enter_context(ahead.observe(decoder, history, axis))
             tokens = decoder.generate(batch, limit)
         return Generation(tokens, gains, history.events())
