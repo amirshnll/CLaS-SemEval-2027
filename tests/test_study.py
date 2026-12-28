@@ -68,6 +68,42 @@ def test_outcome_targets_keep_semantic_and_repetition_costs_separate() -> None:
     assert scores[:, 2].tolist() == pytest.approx([0.0, 0.6])
 
 
+def test_feedback_cannot_replace_a_stronger_retuned_route() -> None:
+    old = Option("base", 10, 1.0)
+    selected = Option("stream", 4, 10.0)
+    model = Model.AYA
+    learned = EffectModel.fit(sample())
+    reviews = [
+        grade("current", 2),
+        grade("fixed", 12),
+        grade("selected", 27),
+        grade("feedback", 21),
+    ]
+    result = Study.route(model, old, learned, reviews, selected)
+    assert result["option"] == asdict(selected)
+    assert "feedback" not in result
+    with pytest.raises(ValueError):
+        Study.route(model, old, learned, reviews[:2] + reviews[-1:], selected)
+    reviews[2] = grade("selected", 10)
+    assert "feedback" in Study.route(model, old, learned, reviews, selected)
+
+
+def test_selector_keeps_a_fixed_winner_without_generating_it_twice() -> None:
+    old = Option("base", 10, 1.0)
+    fixed = Option("fixed", 4, 10.0)
+    assert Study.controls(old, fixed, fixed) == {"current": old, "fixed": fixed}
+    assert Study.controls(old, fixed, old) == {"current": old, "fixed": fixed}
+    result = Study.route(
+        Model.AYA,
+        old,
+        EffectModel.fit(sample()),
+        [grade("current", 4), grade("fixed", 27), grade("feedback", 24)],
+        fixed,
+    )
+    assert result["option"] == asdict(fixed)
+    assert "feedback" not in result
+
+
 def test_window_experiment_preserves_pairing_across_batches_and_skips_ended_prompts(
     tmp_path: Path,
 ) -> None:

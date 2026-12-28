@@ -53,22 +53,40 @@ class Study:
         )
 
     @staticmethod
+    def controls(
+        current: Option, fixed: Option, selected: Option | None
+    ) -> dict[str, Option]:
+        options = {"current": current, "fixed": fixed}
+        if selected is not None and selected not in options.values():
+            options["selected"] = selected
+        return options
+
+    @staticmethod
     def route(
-        model: Model, current: Option, learned: EffectModel, reviews: list[Review]
+        model: Model,
+        current: Option,
+        learned: EffectModel,
+        reviews: list[Review],
+        selected: Option | None = None,
     ) -> dict[str, object]:
-        incumbent, fixed, policy = reviews
-        checks = [Reselection().decide([r, policy]) for r in (incumbent, fixed)]
-        accepted = all(c.winner == policy.name for c in checks)
         reference = DiffMean.for_model(model)
+        fixed = Option("fixed", reference.layer, reference.strength)
+        controls = Study.controls(current, fixed, selected)
+        if [r.name for r in reviews[:-1]] != list(controls) or reviews[
+            -1
+        ].name in controls:
+            raise ValueError("Missing or mislabeled comparison for the selected route")
+        policy = reviews[-1]
+        checks = [Reselection().decide([r, policy]) for r in reviews[:-1]]
+        accepted = all(c.winner == policy.name for c in checks)
         route: dict[str, object] = {
-            "option": asdict(current),
+            "option": asdict(selected or current),
+            "controls": {label: asdict(option) for label, option in controls.items()},
             "comparisons": [asdict(c) for c in checks],
             "validation": [r.report() for r in reviews],
         }
         if accepted:
-            route["option"] = asdict(
-                Option("fixed", reference.layer, reference.strength)
-            )
+            route["option"] = asdict(fixed)
             route["feedback"] = learned.export()
         return route
 
@@ -160,6 +178,7 @@ class Study:
         policy: Feedback,
         prompts: list[str],
         root: Path,
+        selected: Option | None = None,
     ) -> list[Review]:
         answers: list[str] = []
         readings: list[list[dict[str, object]]] = []
@@ -168,9 +187,11 @@ class Study:
                 tuning.answers(prompts, 1024, None)
             )
             fixed = self.branches.reference
-            options = [current, Option("fixed", fixed.layer, fixed.strength)]
+            options = self.controls(
+                current, Option("fixed", fixed.layer, fixed.strength), selected
+            )
             reviews: list[Review] = []
-            for label, option in zip(("current", "fixed"), options, strict=True):
+            for label, option in options.items():
                 texts = tuning.answers(prompts, 1024, option)
                 reviews.append(
                     Review(label, tuple(self.evaluator.assess(reference, texts)))
@@ -198,6 +219,7 @@ class Study:
         option: Option,
         data: Development,
         root: Path,
+        selected: Option | None = None,
     ) -> None:
         Split(data).validate([])
         with Monitor(root).stage("references"):
@@ -222,8 +244,8 @@ class Study:
         policy = Feedback(
             EffectModel.read(learned.export(), self.branches.runtime.device)
         )
-        reviews = self.validate(tuning, option, policy, data.confirm, root)
-        route = self.route(model, option, learned, reviews)
+        reviews = self.validate(tuning, option, policy, data.confirm, root, selected)
+        route = self.route(model, option, learned, reviews, selected)
         self.save(root / "decision.json", route)
         print(
             "confirmation",
@@ -241,6 +263,7 @@ def main() -> None:
     parser.add_argument("--precision", type=Precision, default=Precision.BF16)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--batch", type=int, default=7)
+    parser.add_argument("--selected", type=Path)
     for arg in ("profiles", "plans", "routes", "screen", "confirm", "out"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--exclude", type=Path, nargs="+", required=True)
@@ -250,6 +273,16 @@ def main() -> None:
     target: str = args.target
     key = model.identity(source, target, args.precision)
     old = RouteBook.read(args.routes, model, args.precision, [(source, target)])
+    selected = None
+    routes: dict[str, dict[str, object]] = {}
+    if args.selected is not None:
+        chosen = RouteBook.read(
+            args.selected, model, args.precision, [(source, target)], "v7"
+        )
+        if chosen.feedback:
+            raise ValueError("Choose a route before fitting feedback")
+        selected = chosen.get(source, target)
+        routes = json.loads(args.selected.read_text(encoding="utf-8"))["routes"]
     data = Development(
         Corpus(args.screen).lines(source), Corpus(args.confirm).lines(source)
     )
@@ -277,9 +310,12 @@ def main() -> None:
                 json.dumps(vars(args) | {"revision": model.revision}, default=str)
             ),
         )
-    study.run(tuning, model, old.get(source, target), data, root)
+    study.run(tuning, model, old.get(source, target), data, root, selected)
     decision = json.loads((root / "decision.json").read_text(encoding="utf-8"))
-    Retuning.save(root, model, args.precision, {key.pair: decision})
+    if key.pair in routes:
+        decision["selection"] = routes[key.pair]
+    routes[key.pair] = decision
+    Retuning.save(root, model, args.precision, routes)
 
 
 if __name__ == "__main__":
