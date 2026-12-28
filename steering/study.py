@@ -221,7 +221,7 @@ class Study:
         data: Development,
         root: Path,
         selected: Option | None = None,
-        recovery: bool = False,
+        recovery: str | None = None,
     ) -> None:
         Split(data).validate([])
         with Monitor(root).stage("references"):
@@ -254,7 +254,9 @@ class Study:
         reviews = self.validate(tuning, option, policy, data.confirm, root, selected)
         route = self.route(model, option, learned, reviews, selected)
         if recovery:
-            trial = RecoveryTrial(model, selected or option)
+            trial = RecoveryTrial(
+                model, selected or option, extended=recovery == "extended"
+            )
             with Monitor(root).stage("recovery_setup"):
                 raw = json.loads(
                     (root / "validation" / "anchors.json").read_text(encoding="utf-8")
@@ -282,7 +284,9 @@ def main() -> None:
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--batch", type=int, default=7)
     parser.add_argument("--selected", type=Path)
-    parser.add_argument("--recovery", action="store_true")
+    parser.add_argument(
+        "--recovery", nargs="?", const="basic", choices=("basic", "extended")
+    )
     for arg in ("profiles", "plans", "routes", "screen", "confirm", "out"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--exclude", type=Path, nargs="+", required=True)

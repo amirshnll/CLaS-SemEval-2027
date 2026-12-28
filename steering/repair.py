@@ -24,6 +24,7 @@ class Arm:
 class RecoveryTrial:
     model: Model
     incumbent: Option
+    extended: bool = False
 
     def arms(self) -> dict[str, Arm]:
         reference = DiffMean.for_model(self.model)
@@ -39,7 +40,26 @@ class RecoveryTrial:
         }
         if self.incumbent != fixed:
             arms["fixed_reactive"] = Arm(fixed, Recovery())
+        if self.extended:
+            alternate = 0.55 if sustain == 0.35 else 0.35
+            arms.update(
+                {
+                    "stable": Arm(continuous, Recovery(sustain, stable=True)),
+                    "initial": Arm(continuous, Recovery(0.0, stable=True)),
+                    "moderate": Arm(continuous, Recovery(alternate, stable=True)),
+                }
+            )
         return arms
+
+    def fallback(self, route: dict[str, object], controls: list[Review]) -> Review:
+        if "feedback" in route:
+            return controls[-1]
+        if len(controls) == 4:
+            return controls[2]
+        ref = DiffMean.for_model(self.model)
+        if self.incumbent == Option("fixed", ref.layer, ref.strength):
+            return controls[1]
+        return controls[0]
 
     def evaluate(
         self,
@@ -85,7 +105,7 @@ class RecoveryTrial:
             ["current", "fixed", "selected", "feedback"],
         ) or [r.name for r in candidates] != list(arms):
             raise ValueError("Missing or mislabeled recovery arms")
-        rule = Reselection(uncertainty=2.25)
+        rule = Reselection(uncertainty=2.46 if self.extended else 2.25)
         rule.validate(controls + candidates)
         if len(controls[0].rows) < rule.minimum:
             raise ValueError("Insufficient independent recovery questions")
@@ -101,8 +121,12 @@ class RecoveryTrial:
             max(lower_bounds, key=lower_bounds.__getitem__) if lower_bounds else None
         )
         result = route.copy()
+        retained = next(
+            (r for r in candidates if r.name == winner), self.fallback(route, controls)
+        )
         result["recovery_trial"] = {
             "winner": winner,
+            "needs_review": rule.unresolved(retained),
             "policy": asdict(rule),
             "arms": {label: asdict(arm) for label, arm in arms.items()},
             "comparisons": {

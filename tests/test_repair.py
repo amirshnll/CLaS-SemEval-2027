@@ -56,6 +56,41 @@ def test_recovery_must_preserve_language_and_improve_over_every_control(
     assert "recovery" not in blocked
 
 
+def test_extended_trial_compares_stable_reference_and_preserves_a_rejected_route() -> (
+    None
+):
+    import json
+
+    option = Option("stream", 16, 3.5)
+    trial = RecoveryTrial(Model.LLAMA, option, extended=True)
+    experiments = trial.arms()
+    assert len(experiments) == 7
+    assert experiments["stable"].recovery.stable
+    assert experiments["initial"].recovery.sustain == 0
+    assert experiments["moderate"].recovery.sustain == 0.55
+    assert (
+        experiments["stable"].recovery.sustain
+        == experiments["combined"].recovery.sustain
+    )
+    controls = [
+        control("current", 26, 0.65),
+        control("fixed", 14, 0.50),
+        control("feedback", 15, 0.49),
+    ]
+    candidates = [control(name, 25, 0.1) for name in experiments]
+    original: dict[str, object] = {"option": asdict(option)}
+    outcome = trial.resolve(original, controls, candidates)
+    report = json.loads(json.dumps(outcome))["recovery_trial"]
+    assert report["policy"]["uncertainty"] == 2.46
+    assert report["winner"] is None
+    assert report["needs_review"]
+    assert outcome["option"] == original["option"]
+    candidates[-1] = control("moderate", 27, 0.05)
+    outcome = trial.resolve(original, controls, candidates)
+    assert outcome["recovery"] == asdict(experiments["moderate"].recovery)
+    assert not json.loads(json.dumps(outcome))["recovery_trial"]["needs_review"]
+
+
 def test_recovery_does_not_promote_incomplete_or_unmatched_evidence() -> None:
     trial = RecoveryTrial(Model.AYA, Option("base", 16, 1.0))
     controls = [control("current", 12), control("fixed", 20), control("feedback", 20)]
