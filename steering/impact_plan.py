@@ -9,6 +9,7 @@ from steering.competition import Model
 from steering.impact import ImpactProbe
 from steering.joint_effect import Adaptation
 from steering.recovery import Recovery
+from steering.refinement import Refinement
 from steering.response_effect import Observation, ResponseEffect
 from steering.store import Identity
 
@@ -22,10 +23,13 @@ class ImpactPlan:
     rows: tuple[Observation, ...]
     horizon: int = 0
     adaptation: Adaptation | None = None
+    refinement: Refinement | None = None
     forecast_minimum: ClassVar[int] = 300
 
     def __post_init__(self) -> None:
         ImpactProbe.check_horizon(self.horizon)
+        if self.refinement is not None and self.adaptation is None:
+            raise ValueError("Refinement requires adaptive calibration")
         if self.horizon and (
             len(self.rows) < self.forecast_minimum
             or self.option.method not in {"stream", "fixed"}
@@ -94,6 +98,7 @@ class ImpactPlan:
                 Adaptation.read(record["adaptation"])
                 if record.get("adaptation") is not None
                 else None,
+                Refinement.read(record.get("refinement")),
             )
         except (KeyError, TypeError) as error:
             raise ValueError("Malformed impact parameters") from error

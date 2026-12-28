@@ -324,7 +324,11 @@ class Campaign:
                 horizon = impact.horizon
                 if impact.adaptation is not None:
                     engine = AdaptiveEngine.load(
-                        self.runtime, key.target, impact.adaptation, rule
+                        self.runtime,
+                        key.target,
+                        impact.adaptation,
+                        rule,
+                        impact.refinement,
                     )
             forecast = self.routes.forecasts.get((key.source, key.target))
             if forecast is not None:

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -8,14 +9,41 @@ import torch
 from steering.campaign import Archive, Campaign, RouteBook
 from steering.competition import Model
 from steering.decoder import Precision, Tokens
+from steering.impact_plan import ImpactPlan
+from steering.joint_policy import FluencyPolicy
 from steering.recovery import Generation, Recovery
+from steering.refinement import Refinement
+from steering.semantic_policy import SemanticPolicy
+from tests.test_impact_plan import trained
 from tests.test_joint_effect import plan
 
 
+def test_refinement_is_optional_and_roundtrips_with_calibration() -> None:
+    config = plan()
+    tuned = Refinement(FluencyPolicy(fluency=0.15), SemanticPolicy(pulse=3))
+    improved = replace(config, refinement=tuned)
+    record = json.loads(json.dumps(improved.route()))["impact"]
+    assert ImpactPlan.read(record, config.identity) == improved
+    with pytest.raises(ValueError):
+        replace(trained(), refinement=tuned)
+    for bad in [
+        True,
+        {},
+        {"fluency": {}, "semantic": None},
+        {"fluency": {"meaning": -1.0}, "semantic": {}},
+    ]:
+        with pytest.raises(ValueError):
+            ImpactPlan.read(record | {"refinement": bad}, config.identity)
+    record.pop("refinement")
+    assert ImpactPlan.read(record, config.identity) == config
+
+
+@pytest.mark.parametrize("refined", [False, True])
 def test_campaign_reuses_predictors_checks_overlap_and_preserves_input_order(
     tmp_path: Path,
+    refined: bool,
 ) -> None:
-    config = plan()
+    config = replace(plan(), refinement=Refinement() if refined else None)
     pair = ("de", "sw")
     key = config.identity
     runtime = Mock()
@@ -57,6 +85,11 @@ def test_campaign_reuses_predictors_checks_overlap_and_preserves_input_order(
         ]
         traces: list[dict[str, object]] = []
         outputs, _ = campaign.generate(key, ["one", "two"], impacts=traces)
+        gate = run.call_args_list[0].kwargs["probe"]
+        assert gate.guard.full_window is refined
+        assert gate.guard.memory.corroborate is refined
+        assert gate.pulse_width == (4 if refined else 0)
+        assert (gate.choices[0].estimates[0].fluency < 0.6) is refined
         assert outputs == ["raw 1 ", " raw 2"]
         assert [x.kwargs["choices"][0].layer for x in run.call_args_list] == [16, 15]
         assert [x.kwargs["choices"][0].strength for x in run.call_args_list] == [
