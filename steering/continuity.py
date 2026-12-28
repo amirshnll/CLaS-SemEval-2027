@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
+from steering.answer_model import Expectation
 from steering.counterfactual import Forecast
-from steering.future_guard import Comparison
+from steering.future_guard import Comparison, Reading
 
 
 @dataclass(frozen=True)
@@ -21,8 +22,24 @@ class Continuity:
             context = gram[-2:]
         return tuple(repeated)
 
+    @staticmethod
+    def quality(reading: Reading, hits: tuple[bool, ...], target: str) -> float:
+        repetition = sum(hits) / len(hits)
+        return Expectation(
+            max(0.0, min(1.0, reading.meaning)),
+            1.0 - repetition,
+            float(reading.language == target),
+            repetition,
+        ).quality
+
     def allows(
-        self, review: Comparison, forecast: Forecast, target: str, *, semantic: bool
+        self,
+        review: Comparison,
+        forecast: Forecast,
+        target: str,
+        *,
+        semantic: bool,
+        joint: bool = False,
     ) -> bool:
         control, treatment = forecast.control, forecast.treatment
         if (
@@ -39,6 +56,10 @@ class Continuity:
         tail = length // 2
         reduction = sum(before) - sum(after)
         if reduction < 0 or sum(after[-tail:]) > sum(before[-tail:]):
+            return False
+        if joint and self.quality(review.treatment, after, target) <= self.quality(
+            review.control, before, target
+        ):
             return False
         improvement = review.control.echo - review.treatment.echo
         relief = control.matches - treatment.matches

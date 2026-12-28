@@ -64,6 +64,7 @@ class Escape:
     fraction: float
     patience: int = 0
     min_matches: int = 0
+    lazy: bool = False
     window: ClassVar[int] = 64
 
     def __post_init__(self) -> None:
@@ -168,25 +169,28 @@ class Escape:
                     matches.sub_(history.matches[-self.window - 1].gt(0).long())
                 if history.step < self.window:
                     return output
-            if self.patience:
-                delta = self.adjust(x.float() - anchor, past.float() - anchor, axis)
-                adjusted = (anchor + delta).to(output.dtype)
-            else:
-                adjusted = self.adjust(x, past, axis)
             ready = streak >= (self.patience or 6)
             if self.min_matches:
                 ready &= matches >= self.min_matches
             if semantic is not None:
                 ready |= semantic.gt(0)
-            if pulse is not None:
-                weight = pulse.strength(history)
+            weight = pulse.strength(history) if pulse is not None else None
+            if pulse is not None and weight is not None:
                 ready = torch.where(pulse.start.gt(0), weight.gt(0), ready)
+            if enabled is not None:
+                ready &= enabled
+            if self.lazy and enabled is None and not ready.any():
+                return output
+            if self.patience:
+                delta = self.adjust(x.float() - anchor, past.float() - anchor, axis)
+                adjusted = (anchor + delta).to(output.dtype)
+            else:
+                adjusted = self.adjust(x, past, axis)
+            if pulse is not None and weight is not None:
                 blended = torch.lerp(x.float(), adjusted.float(), weight[:, None]).to(
                     x.dtype
                 )
                 adjusted = torch.where(pulse.start.gt(0)[:, None], blended, adjusted)
-            if enabled is not None:
-                ready &= enabled
             if probe is not None:
                 ready = probe.select(
                     history, ready, streak, matches, x, adjusted, past, axis

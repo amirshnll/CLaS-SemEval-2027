@@ -10,10 +10,13 @@ class SemanticPolicy:
     spacing: int = 48
     pulse: int = 4
     continuity: bool = False
+    joint: bool = False
 
     def __post_init__(self) -> None:
         if (
             type(self.continuity) is not bool
+            or type(self.joint) is not bool
+            or (self.joint and not self.continuity)
             or type(self.attempts) is not int
             or not 1 <= self.attempts <= 5
             or type(self.spacing) is not int

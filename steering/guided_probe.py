@@ -192,13 +192,21 @@ class GuidedProbe(AdaptiveProbe):
             semantic = bool(history.lag[i] == 0)
             review = None
             good = False
-            if forecast is not None:
+            if forecast is not None and not (
+                self.policy is not None
+                and self.policy.joint
+                and forecast.control.tokens == forecast.treatment.tokens
+            ):
                 review = self.guard.compare(
                     i, history.step, history.tokens[i], forecast
                 )
                 if self.policy is not None and self.policy.continuity:
                     good = Continuity(tuple(history.tokens[i].tolist())).allows(
-                        review, forecast, self.targets[i], semantic=semantic
+                        review,
+                        forecast,
+                        self.targets[i],
+                        semantic=semantic,
+                        joint=self.policy.joint,
                     )
                 elif semantic and self.policy is not None:
                     good = self.policy.allows(review, forecast, self.targets[i])

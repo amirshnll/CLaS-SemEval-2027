@@ -49,3 +49,21 @@ def test_weak_evidence_does_not_authorize_an_abrupt_change_of_topic() -> None:
     )
     assert not context.allows(mild, proposal, "fa", semantic=True)
     assert not context.allows(mild, Forecast(before, before), "sw", semantic=True)
+
+
+def test_joint_review_requires_higher_balanced_quality_and_keeps_language_veto() -> (
+    None
+):
+    context = Continuity(tuple(range(12)))
+    before = Trajectory(tuple(range(100, 116)), 3, False)
+    after = Trajectory(tuple(range(120, 136)), 1, False)
+    pair = Forecast(before, after)
+    review = Comparison(Reading(0.9, 0.94, "sw"), Reading(0.895, 0.91, "sw"), False)
+    assert context.allows(review, pair, "sw", semantic=False)
+    assert not context.allows(review, pair, "sw", semantic=False, joint=True)
+    different = replace(pair, control=replace(before, tokens=tuple(range(16))))
+    assert context.allows(review, different, "sw", semantic=False, joint=True)
+    assert not context.allows(review, different, "de", semantic=False, joint=True)
+    assert not context.allows(
+        replace(review, lost_numbers=True), different, "sw", semantic=False, joint=True
+    )

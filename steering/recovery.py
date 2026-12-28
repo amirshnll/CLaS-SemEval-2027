@@ -314,7 +314,12 @@ class Recovery:
                 memory_state = (memory, state)
             if self.escape:
                 axis = correction.difference(escape_layer)
-                brake = Escape(self.escape, self.patience, self.min_matches)
+                brake = Escape(
+                    self.escape,
+                    self.patience,
+                    self.min_matches,
+                    lazy=neurons is not None,
+                )
                 escape_state = stack.enter_context(
                     brake.attach(
                         decoder.layer(escape_layer).block,

@@ -1,8 +1,30 @@
+from unittest.mock import patch
+
 import pytest
 import torch
 
 from steering.escape import Escape
 from steering.recurrence import Recurrence
+
+
+def test_lazy_escape_skips_idle_proposals_but_retains_the_same_history() -> None:
+    history = Recurrence(2, torch.device("cpu"), set())
+    axis = torch.tensor([1.0, 0.0])
+    normal = Escape(0.5, min_matches=16)
+    lazy = Escape(0.5, min_matches=16, lazy=True)
+    left, right = torch.nn.Identity(), torch.nn.Identity()
+    values = torch.tensor([[[7.0, 5.0]], [[4.0, 9.0]]])
+    with normal.attach(left, history, axis), lazy.attach(right, history, axis):
+        for i in range(125):
+            history.observe(torch.tensor([i if i < 80 else 12, i]))
+            expected = left(values)
+            with patch.object(Escape, "adjust", wraps=lazy.adjust) as adjust:
+                assert torch.equal(right(values), expected)
+                if i < 80:
+                    adjust.assert_not_called()
+                if i == 124:
+                    adjust.assert_called_once()
+                    assert not torch.equal(expected, values)
 
 
 def test_escape_removes_only_the_shared_component_and_caps_the_edit() -> None:
