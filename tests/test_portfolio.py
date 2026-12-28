@@ -48,6 +48,23 @@ def routes(root: Path, model: Model) -> tuple[Path, Path]:
     return path, root
 
 
+def test_small_cosine_rounding_errors_do_not_discard_real_trials(
+    tmp_path: Path,
+) -> None:
+    path, folder = routes(tmp_path, Model.LLAMA)
+    record = json.loads(path.read_text())
+    item = record["routes"]["de_to_sw"]["screen"][0]["rows"][0]["fidelity"]
+    encoder = Mock()
+    encoder.encode.return_value = torch.eye(4)
+    item["similarity"] = 1.0000001192092896
+    path.write_text(json.dumps(record))
+    Portfolio.load(Model.LLAMA, Precision.FP16, path, folder, encoder)
+    item["similarity"] = 1.01
+    path.write_text(json.dumps(record))
+    with pytest.raises(ValueError):
+        Portfolio.load(Model.LLAMA, Precision.FP16, path, folder, encoder)
+
+
 @pytest.mark.parametrize("model", [Model.LLAMA, Model.AYA])
 def test_pair_evidence_selects_matched_routes_without_leaking_calibration(
     model: Model, tmp_path: Path

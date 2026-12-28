@@ -88,7 +88,7 @@ class Portfolio:
                     f = Fidelity(**sample["fidelity"])
                     if (
                         type(sample["hit"]) is not bool
-                        or not -1 <= f.similarity <= 1
+                        or not abs(f.similarity) <= 1.0 + 1e-6
                         or not 0 <= f.repetition_rate <= 1
                     ):
                         raise ValueError("Invalid pair calibration")
