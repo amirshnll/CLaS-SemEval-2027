@@ -154,7 +154,7 @@ def test_recovery_routes_require_compatible_and_unambiguous_parameters(
     from steering.retuning import Retuning
 
     pair = ("de", "sw")
-    settings = Recovery(0.35, 0.8, 24)
+    settings = Recovery(0.35, 0.8, 24, stable=True)
     record: dict[str, object] = {
         "option": asdict(Option("stream", 16, 3.5)),
         "recovery": asdict(settings),
@@ -167,6 +167,11 @@ def test_recovery_routes_require_compatible_and_unambiguous_parameters(
         )
 
     assert load().recovery == {pair: settings}
+    record["recovery"] = asdict(settings) | {"stable": 1}
+    with pytest.raises(ValueError):
+        load()
+    record["recovery"] = {"sustain": 0.35, "contrast": 0.8, "release": 24}
+    assert load().recovery[pair] == Recovery(0.35, 0.8, 24)
     record["option"] = asdict(Option("base", 16, 1.0))
     with pytest.raises(ValueError):
         load()

@@ -16,28 +16,41 @@ class Memory:
     history: Recurrence
     axis: Tensor
     contrast: float
+    stable: bool = False
 
     @contextmanager
     def attach(self, block: nn.Module) -> Iterator[None]:
         direction = normalize(self.axis.float(), dim=0)
         history = self.history
         indices = torch.arange(len(history.active), device=direction.device)
-        buffer = direction.new_zeros((history.horizon, len(indices), len(direction)))
+        capacity = max(history.horizon, history.span + 1)
+        buffer = direction.new_zeros((capacity, len(indices), len(direction)))
         average = torch.zeros_like(buffer[0])
+        counts = direction.new_zeros(len(indices))
 
         def edit(
             module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
         ) -> Tensor:
             if history.step == 0:
+                if self.stable:
+                    average.copy_(output[:, -1].float())
                 return output
             if output.shape != (len(indices), 1, len(direction)):
                 raise ValueError("Expected one cached state per response")
             x = output[:, 0].float()
-            past = buffer[(history.step - history.lag) % history.horizon, indices]
-            buffer[history.step % history.horizon].copy_(x)
+            past = buffer[(history.step - history.lag) % capacity, indices]
+            buffer[history.step % capacity].copy_(x)
             deviation = past - average
             component = deviation - (deviation @ direction)[:, None] * direction
-            average.lerp_(x, 1 / min(64, history.step))
+            if self.stable:
+                clear = (history.step - history.last > history.span) & history.active
+                counts.add_(clear.float())
+                rate = clear.float() / counts.clamp(1, 64)
+                average.lerp_(
+                    buffer[(history.step - history.span) % capacity], rate[:, None]
+                )
+            else:
+                average.lerp_(x, 1 / min(64, history.step))
             adjusted = x - self.contrast * component
             return torch.where(
                 (history.lag > 0)[:, None, None],
@@ -61,6 +74,7 @@ class Recovery:
     sustain: float = 1.0
     contrast: float = 0.8
     release: int = 24
+    stable: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -68,6 +82,7 @@ class Recovery:
             or not 0 <= self.contrast <= 1
             or not isinstance(self.release, int)
             or self.release < 0
+            or not isinstance(self.stable, bool)
         ):
             raise ValueError("Invalid recovery settings")
 
@@ -126,7 +141,9 @@ class Recovery:
                 stack.enter_context(correction.apply(batch, option, gains))
             if self.contrast:
                 layer = max(0, decoder.depth - 5)
-                memory = Memory(history, correction.difference(layer), self.contrast)
+                memory = Memory(
+                    history, correction.difference(layer), self.contrast, self.stable
+                )
                 stack.enter_context(memory.attach(decoder.layer(layer).block))
             tokens = decoder.generate(batch, limit)
         return Generation(tokens, gains, history.events())

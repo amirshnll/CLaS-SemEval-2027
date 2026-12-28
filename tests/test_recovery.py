@@ -93,3 +93,31 @@ def test_invalid_recovery_settings_are_rejected() -> None:
     ]:
         with pytest.raises(ValueError):
             Recovery(s, c, r)
+
+
+def test_stable_memory_does_not_learn_a_repeating_state_as_its_reference() -> None:
+    history = Recurrence(2, torch.device("cpu"), {0}, span=3, horizon=5)
+    memory = Memory(history, torch.tensor([1.0, 0.0]), 0.8, stable=True)
+    block = torch.nn.Identity()
+    with memory.attach(block):
+        x = torch.tensor([[[7.0, 5.0]], [[7.0, 5.0]]])
+        block(torch.tensor([[[0.0, 0.0]], [[0.0, 0.0]]]))
+        for i in range(120):
+            history.observe(torch.tensor([1, i + 1]))
+            y = block(x)
+            assert torch.equal(y[1], x[1])
+            if i >= 3:
+                assert y[0, 0, 1].item() == pytest.approx(1.0)
+                assert y[0, 0, 0].item() == 7.0
+
+
+def test_stable_reference_delays_updates_until_the_span_is_clear() -> None:
+    history = Recurrence(1, torch.device("cpu"), {0}, span=2, horizon=4)
+    memory = Memory(history, torch.tensor([1.0, 0.0]), 1.0, stable=True)
+    block = torch.nn.Identity()
+    with memory.attach(block):
+        block(torch.tensor([[[8.0, 0.0]]]))
+        for token in [1, 2, 3, 3, 3]:
+            history.observe(torch.tensor([token]))
+            y = block(torch.tensor([[[8.0, float(token)]]]))
+        assert y[0, 0, 1].item() == pytest.approx(1.5)

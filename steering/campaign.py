@@ -146,7 +146,11 @@ class RouteBook:
             options[s, t] = Option(**data["routes"][k]["option"])
             config = data["routes"][k].get("recovery")
             if config is not None:
-                if method != "v7" or set(config) != {"sustain", "contrast", "release"}:
+                if method != "v7" or set(config) - {"stable"} != {
+                    "sustain",
+                    "contrast",
+                    "release",
+                }:
                     raise ValueError("Invalid V7 recovery configuration")
                 recovery[s, t] = Recovery(**config)
             policy = data["routes"][k].get("feedback")
