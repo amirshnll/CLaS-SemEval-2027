@@ -29,15 +29,29 @@ class GuidedProbe(AdaptiveProbe):
     def __init__(
         self,
         mask: Tensor,
-        effects: JointEffect,
+        effects: JointEffect | None,
         choices: list[Choice],
         guard: FutureGuard,
-        target: str,
+        target: str | tuple[str, ...],
         *,
         policy: SemanticPolicy | None = None,
     ) -> None:
         super().__init__(mask, None)
-        if len(choices) != len(mask) or any(
+        self.targets = (target,) * len(mask) if isinstance(target, str) else target
+        if (
+            len(self.targets) != len(mask)
+            or len(choices) != len(mask)
+            or not all(self.targets)
+        ):
+            raise ValueError("Missing target language or steering choice")
+        if effects is None:
+            if (
+                policy is None
+                or not policy.continuity
+                or any(c.estimates for c in choices)
+            ):
+                raise ValueError("Uncalibrated effects require a continuity check")
+        elif any(
             c.option not in effects.options or len(c.estimates) != len(effects.options)
             for c in choices
         ):
@@ -45,7 +59,6 @@ class GuidedProbe(AdaptiveProbe):
         self.effects = effects
         self.choices = choices
         self.guard = guard
-        self.target = target
         self.policy = policy
         self.pulse_width = policy.pulse if policy is not None else 0
         self.options = [c.option for c in choices]
@@ -114,6 +127,10 @@ class GuidedProbe(AdaptiveProbe):
 
     def choose(self, first: Tensor, values: Tensor) -> Tensor:
         rows = first.nonzero().flatten().tolist()
+        if self.effects is None:
+            for i in rows:
+                self.predictions[i] = (None, False, True)
+            return first.new_ones(len(rows))
         estimate = self.effects.estimate(values, [self.options[i] for i in rows])
         semantic = (
             self.semantic[first].gt(0).tolist()
@@ -167,12 +184,12 @@ class GuidedProbe(AdaptiveProbe):
                 )
                 if self.policy is not None and self.policy.continuity:
                     good = Continuity(tuple(history.tokens[i].tolist())).allows(
-                        review, forecast, self.target, semantic=semantic
+                        review, forecast, self.targets[i], semantic=semantic
                     )
                 elif semantic and self.policy is not None:
-                    good = self.policy.allows(review, forecast, self.target)
+                    good = self.policy.allows(review, forecast, self.targets[i])
                 else:
-                    good = review.allows(forecast, self.target, semantic=semantic)
+                    good = review.allows(forecast, self.targets[i], semantic=semantic)
             effects, supported, approved = self.predictions[i]
             self.attempts[i].append(
                 Attempt(
@@ -211,7 +228,10 @@ class GuidedProbe(AdaptiveProbe):
             asdict(row)
             | {
                 "choice": asdict(self.choices[i]),
-                "options": [asdict(o) for o in self.effects.options],
+                "options": [asdict(o) for o in self.effects.options]
+                if self.effects
+                else [],
+                "target": self.targets[i],
                 "attempts": [asdict(a) for a in self.attempts[i]],
                 "echoes": [asdict(e) for e in self.guard.memory.events[i]],
             }
