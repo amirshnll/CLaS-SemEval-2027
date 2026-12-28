@@ -14,11 +14,18 @@ class TokenControl:
     rescue: Tensor
     counts: Tensor
     total: Tensor
+    taper: Tensor | None
 
     @classmethod
     def build(
-        cls, estimates: list[Expectation], device: torch.device
+        cls,
+        estimates: list[Expectation],
+        device: torch.device,
+        *,
+        taper: list[bool] | None = None,
     ) -> "TokenControl":
+        if taper is not None and len(taper) != len(estimates):
+            raise ValueError("Expected one taper setting per question")
         risk = torch.tensor(
             [
                 0.5 * (1 - e.fluency) + 0.3 * e.repetition + 0.2 * (1 - e.relevance)
@@ -32,6 +39,9 @@ class TokenControl:
             0.06 + 0.22 * drift,
             torch.zeros_like(risk, dtype=torch.long),
             torch.zeros_like(risk),
+            torch.tensor(taper, device=device, dtype=torch.bool)
+            if taper is not None
+            else None,
         )
 
     def fork(self, rows: Tensor) -> "TokenControl":
@@ -41,6 +51,7 @@ class TokenControl:
             self.rescue.index_select(0, rows),
             torch.zeros_like(light, dtype=torch.long),
             torch.zeros_like(light),
+            self.taper.index_select(0, rows) if self.taper is not None else None,
         )
 
     def adjust(
@@ -62,6 +73,11 @@ class TokenControl:
             - self.relaxation * signal.clamp_min(0)
             - self.rescue * signal.clamp_max(0)
         )
+        if self.taper is not None and history.step > 32:
+            progress = min(1.0, (history.step - 32) / 96)
+            strength = strength * (
+                1.0 - 0.75 * progress * signal.clamp_min(0) * self.taper
+            )
         adjusted = torch.where(active, base * strength, 0.0)
         self.counts.add_(active)
         self.total.add_(adjusted)

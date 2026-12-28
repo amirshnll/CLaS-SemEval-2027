@@ -47,3 +47,31 @@ def test_shadow_feedback_copies_risk_without_updating_live_telemetry() -> None:
     assert not policy.counts.any()
     with pytest.raises(ValueError):
         policy.adjust(history, states, torch.ones((4, 2)), torch.ones(4))
+
+
+def test_taper_only_eases_aligned_late_tokens_on_selected_rows_and_their_forks() -> (
+    None
+):
+    device = torch.device("cpu")
+    estimates = [Expectation(0.9, 0.8, 0.8, 0.2)] * 3
+    with pytest.raises(ValueError):
+        TokenControl.build(estimates, device, taper=[True])
+    control = TokenControl.build(estimates, device, taper=[True, False, True])
+    baseline = TokenControl.build(estimates, device)
+    history = Recurrence(3, device, set())
+    states = torch.tensor([[[1.0, 0.0]], [[1.0, 0.0]], [[-1.0, 0.0]]])
+    direction = torch.tensor([[1.0, 0.0]] * 3)
+    scale = torch.ones(3)
+    history.step = 32
+    original = baseline.adjust(history, states, direction, scale)
+    assert torch.equal(control.adjust(history, states, direction, scale), original)
+    history.step = 160
+    eased = control.adjust(history, states, direction, scale)
+    assert 0 < eased[0] < original[0] / 2
+    assert torch.equal(eased[1:], original[1:])
+    rows = torch.tensor([1, 0, 0])
+    forecast = control.fork(rows).adjust(
+        history.fork(rows), states[rows], direction, scale
+    )
+    assert torch.equal(forecast, eased[rows])
+    assert control.counts.tolist() == [2, 2, 2]

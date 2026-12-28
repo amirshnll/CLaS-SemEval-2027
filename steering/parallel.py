@@ -63,6 +63,7 @@ class Parallel:
     detector: Detector
     portfolio: Portfolio
     predictor: AnswerModel | None = None
+    taper_layers: frozenset[int] = frozenset()
 
     @torch.inference_mode()
     def generate(self, prompts: list[Prompt], limit: int = 1024) -> Responses:
@@ -78,8 +79,15 @@ class Parallel:
             if self.predictor is not None
             else []
         )
+        taper = (
+            [d.option.layer in self.taper_layers for d in decisions]
+            if self.taper_layers
+            else None
+        )
         feedback = (
-            TokenControl.build(forecasts, self.runtime.device) if forecasts else None
+            TokenControl.build(forecasts, self.runtime.device, taper=taper)
+            if forecasts
+            else None
         )
         choices = [Choice(d.option, ()) for d in decisions]
         batch = self.runtime.encode(texts)
@@ -127,6 +135,9 @@ class Parallel:
                     adjusted_tokens=count,
                     mean_strength=total / max(1, count),
                 )
+            if taper is not None:
+                for trace, enabled in zip(traces, taper, strict=True):
+                    trace["taper"] = enabled
         for row, d, q, gain in zip(
             traces, decisions, prompts, run.gains.tolist(), strict=True
         ):
