@@ -102,3 +102,26 @@ def test_export_requires_a_paired_improvement_without_losing_a_language(
     assert json.loads((tmp_path / "decision.json").read_text())["selected"] == (
         "previous" if lost else "adaptive"
     )
+
+
+def test_anticipatory_comparison_separates_loop_and_language_effects() -> None:
+    from steering.recovery import Recovery
+
+    arms = ExitStudy.arms(Recovery(0.35), True)
+    assert tuple(arms) == ("previous", "anticipate", "damped", "strong", "combined")
+    assert arms["previous"].recovery == arms["anticipate"].recovery
+    assert arms["previous"].policy is not None and arms["previous"].policy.preview == 0
+    assert arms["damped"].recovery.escape == 0.35
+    assert arms["strong"].recovery.escape == 0.7
+    assert arms["combined"].recovery == arms["damped"].recovery
+    assert arms["combined"].policy == arms["anticipate"].policy
+    assert arms["anticipate"].policy is not None and arms["anticipate"].policy.filtered
+    route: dict[str, object] = {
+        "option": {"method": "stream", "layer": 16, "strength": 3.5},
+        "recovery": {"sustain": 0.35},
+    }
+    assert "exit" not in arms["strong"].export(route, state())
+    assert "exit" in arms["combined"].export(route, state())
+    assert "exit" not in route
+    with pytest.raises(ValueError):
+        ExitStudy.arms(Recovery(escape=0.35), True)

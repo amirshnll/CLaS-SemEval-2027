@@ -1,6 +1,6 @@
 import argparse
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 
@@ -9,6 +9,7 @@ import torch
 from steering.adaptive import Correction, Option
 from steering.campaign import RouteBook
 from steering.competition import Corpus, Model
+from steering.cues import TokenCues
 from steering.decoder import Precision, Runtime
 from steering.exit_control import ExitController, ExitPolicy
 from steering.exit_review import ExitReview, Panel
@@ -27,10 +28,46 @@ from steering.study import Study
 
 
 @dataclass(frozen=True)
+class ExitArm:
+    recovery: Recovery
+    policy: ExitPolicy | None = None
+
+    def export(
+        self, route: dict[str, object], state: dict[str, object]
+    ) -> dict[str, object]:
+        record = route | {"recovery": asdict(self.recovery)}
+        if self.policy is not None and self.policy.preview != 0:
+            record["exit"] = {"forecast": state, "policy": asdict(self.policy)}
+        return record
+
+
+@dataclass(frozen=True)
 class ExitStudy:
     model: Model
     precision: Precision
     tuning: Retuning
+    anticipate: bool = False
+
+    @staticmethod
+    def arms(recovery: Recovery, anticipate: bool) -> dict[str, ExitArm]:
+        if not anticipate:
+            return {
+                "previous": ExitArm(recovery),
+                "restore": ExitArm(recovery, ExitPolicy()),
+                "adaptive": ExitArm(recovery, ExitPolicy(0.4)),
+                "early": ExitArm(recovery, ExitPolicy(early=True)),
+            }
+        if recovery.escape:
+            raise ValueError("Compare escape against unmodified recovery")
+        forecast = ExitPolicy(high=0.65, preview=3.5, filtered=True)
+        damped = replace(recovery, escape=0.35)
+        return {
+            "previous": ExitArm(recovery, replace(forecast, preview=0.0)),
+            "anticipate": ExitArm(recovery, forecast),
+            "damped": ExitArm(damped),
+            "strong": ExitArm(replace(recovery, escape=0.7)),
+            "combined": ExitArm(damped, forecast),
+        }
 
     def run(
         self,
@@ -61,23 +98,26 @@ class ExitStudy:
             or not all(q.strip() for q in prompts)
         ):
             raise ValueError("Use continuous steering and fresh independent questions")
-        policies = {
-            "restore": ExitPolicy(),
-            "adaptive": ExitPolicy(0.4),
-            "early": ExitPolicy(early=True),
-        }
+        arms = self.arms(recovery, self.anticipate)
         forecast = Forecast.read(
-            {"forecast": state, "policy": asdict(policies["restore"])}, key
+            {"forecast": state, "policy": asdict(ExitPolicy())}, key
         )
         probe = forecast.build(runtime.device, len(runtime.tokenizer), prompts)
         evaluator = Evaluator(self.tuning.encoder, self.tuning.detector, key.target)
         panels = []
         with Monitor(root).stage("reference"):
+            cues = (
+                TokenCues.load(
+                    runtime.tokenizer, probe.table[:, 0], key.source, key.target
+                )
+                if self.anticipate
+                else None
+            )
             raw = self.tuning.answers(prompts, 1024, None)
             anchors = self.tuning.encoder.anchor(raw)
             Study.save(root / "reference" / "answers.json", raw)
             Study.save(root / "questions.json", keys)
-        for label in ["previous", *policies]:
+        for label, arm in arms.items():
             answers: list[str] = []
             events: list[list[int]] = []
             trace: list[list[dict[str, float]]] = []
@@ -85,11 +125,11 @@ class ExitStudy:
                 for start in range(0, len(prompts), self.tuning.batch):
                     tokens = runtime.encode(prompts[start : start + self.tuning.batch])
                     watch = (
-                        ExitController(probe, policies[label])
-                        if label in policies
+                        ExitController(probe, arm.policy, cues)
+                        if arm.policy is not None
                         else None
                     )
-                    result = recovery.generate(runner, tokens, option, 1024, watch)
+                    result = arm.recovery.generate(runner, tokens, option, 1024, watch)
                     answers.extend(runtime.decode(result.tokens))
                     events.extend(result.events)
                     if watch is not None:
@@ -97,7 +137,7 @@ class ExitStudy:
                 if (
                     len(answers) != len(keys)
                     or len(events) != len(keys)
-                    or label in policies
+                    or arm.policy is not None
                     and len(trace) != len(keys)
                 ):
                     raise ValueError("Incomplete exit trial")
@@ -106,15 +146,14 @@ class ExitStudy:
                 Study.save(root / label / "answers.json", answers)
                 Study.save(root / label / "scores.json", review.report())
                 Study.save(root / label / "events.json", events)
+                Study.save(root / label / "settings.json", asdict(arm))
                 if trace:
                     Study.save(root / label / "trace.json", trace)
         decision = ExitReview().decide(panels[:1], panels[1:])
         Study.save(root / "decision.json", asdict(decision))
         if decision.selected == "previous":
             return route
-        return route | {
-            "exit": {"forecast": state, "policy": asdict(policies[decision.selected])}
-        }
+        return arms[decision.selected].export(route, state)
 
 
 def main() -> None:
@@ -123,6 +162,7 @@ def main() -> None:
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--batch", type=int, default=14)
+    parser.add_argument("--anticipate", action="store_true")
     args = parser.parse_args()
     state = json.loads(args.forecast.read_text(encoding="utf-8"))
     model = Model(state["model"])
@@ -151,7 +191,7 @@ def main() -> None:
             root / "run.json",
             json.loads(json.dumps(vars(args) | asdict(key), default=str)),
         )
-    study = ExitStudy(model, precision, tuning)
+    study = ExitStudy(model, precision, tuning, args.anticipate)
     routes[key.pair] = study.run(routes[key.pair], state, questions, root)
     Retuning.save(root, model, precision, routes)
 
