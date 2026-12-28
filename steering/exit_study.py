@@ -16,9 +16,11 @@ from steering.exit_review import ExitReview, Panel
 from steering.forecast import Forecast
 from steering.guard import Review
 from steering.language import Detector
+from steering.language_fit import WindowLabels
 from steering.meaning import Encoder
 from steering.moments import Profiles
 from steering.monitor import Monitor
+from steering.onsets import Onsets
 from steering.recovery import Recovery
 from steering.reselection import Reselection
 from steering.retuning import Retuning, Split
@@ -117,10 +119,26 @@ class ExitStudy:
             anchors = self.tuning.encoder.anchor(raw)
             Study.save(root / "reference" / "answers.json", raw)
             Study.save(root / "questions.json", keys)
+        audit = (
+            Onsets(
+                WindowLabels(runtime.tokenizer, self.tuning.detector, key.target),
+                key.source,
+                cues,
+            )
+            if cues is not None
+            else None
+        )
+        stops: list[int] = []
+        if audit is not None:
+            generation = runtime.decoder.model.generation_config
+            eos = generation.eos_token_id if generation is not None else None
+            if eos is not None:
+                stops = eos if isinstance(eos, list) else [eos]
         for label, arm in arms.items():
             answers: list[str] = []
             events: list[list[int]] = []
             trace: list[list[dict[str, float]]] = []
+            generated: list[list[int]] = []
             with Monitor(root).stage(label):
                 for start in range(0, len(prompts), self.tuning.batch):
                     tokens = runtime.encode(prompts[start : start + self.tuning.batch])
@@ -132,6 +150,8 @@ class ExitStudy:
                     result = arm.recovery.generate(runner, tokens, option, 1024, watch)
                     answers.extend(runtime.decode(result.tokens))
                     events.extend(result.events)
+                    if audit is not None:
+                        generated.extend(result.tokens.tolist())
                     if watch is not None:
                         trace.extend(watch.readings())
                 if (
@@ -149,6 +169,19 @@ class ExitStudy:
                 Study.save(root / label / "settings.json", asdict(arm))
                 if trace:
                     Study.save(root / label / "trace.json", trace)
+                if audit is not None:
+                    reports = [
+                        asdict(
+                            audit.measure(
+                                ids, [int(item["step"]) for item in row], stops
+                            )
+                        )
+                        for ids, row in zip(
+                            generated, trace or [[] for _ in generated], strict=True
+                        )
+                    ]
+                    Study.save(root / label / "tokens.json", generated)
+                    Study.save(root / label / "onsets.json", reports)
         decision = ExitReview().decide(panels[:1], panels[1:])
         Study.save(root / "decision.json", asdict(decision))
         if decision.selected == "previous":
