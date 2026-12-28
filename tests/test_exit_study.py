@@ -125,3 +125,61 @@ def test_anticipatory_comparison_separates_loop_and_language_effects() -> None:
     assert "exit" not in route
     with pytest.raises(ValueError):
         ExitStudy.arms(Recovery(escape=0.35), True)
+
+
+def test_multistep_arms_hold_the_baseline_constant_and_isolate_repetition() -> None:
+    from steering.recovery import Recovery
+
+    arms = ExitStudy.arms(Recovery(0.35), True, 8)
+    assert tuple(arms) == ("previous", "anticipate", "context", "mild", "density")
+    audit = arms["previous"].policy
+    active = arms["anticipate"].policy
+    assert audit is not None and audit.horizon == 8 and audit.preview == 0
+    assert active is not None and active.horizon == 8 and active.preview == 8.0
+    assert arms["anticipate"].recovery == arms["previous"].recovery
+    assert arms["context"].recovery.patience == 24
+    assert arms["mild"].recovery.escape == 0.35
+    assert arms["density"].recovery.min_matches == 16
+    assert all(arms[k].policy is None for k in ("context", "mild", "density"))
+    with pytest.raises(ValueError):
+        ExitStudy.arms(Recovery(), True, 3)
+
+
+def test_multistep_study_only_scores_warnings_on_the_unmodified_base(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    from steering.cues import TokenCues
+
+    obj = replace(experiment(), anticipate=True, horizon=8)
+    prompts = [f"question {i}" for i in range(28)]
+    route: dict[str, object] = {
+        "option": {"method": "base", "layer": 16, "strength": 1.0},
+        "recovery": {"contrast": 0.0},
+    }
+    generated = Generation(
+        torch.ones(14, 32, dtype=torch.long), torch.ones(14), [[] for _ in range(14)]
+    )
+    cues = TokenCues.build([" kwa"] * 120, monitor().model.table[:, 0], "de", "sw")
+    frames = [
+        [[{"step": 8.0, "lead": 3.0, "gain": level}] for _ in range(14)]
+        for level in [0.0, 0.0, 4.0, 4.0]
+    ]
+    scores = [Assessment(True, Fidelity(0.9, 0.07, 0.0, 0.2, False)) for _ in prompts]
+    with (
+        patch("steering.cues.TokenCues.load", return_value=cues),
+        patch("steering.retuning.Retuning.answers", return_value=["raw"] * 28),
+        patch("steering.recovery.Recovery.generate", return_value=generated),
+        patch("steering.exit_control.ExitController.readings", side_effect=frames),
+        patch("steering.selection.Evaluator.assess", return_value=scores),
+    ):
+        assert obj.run(route, state(), prompts, tmp_path) == route
+    base = json.loads((tmp_path / "previous" / "onsets.json").read_text())
+    trial = json.loads((tmp_path / "anticipate" / "onsets.json").read_text())
+    assert base[0]["false_alarms"] == [8]
+    assert trial[0]["warnings"] == []
+    assert (tmp_path / "anticipate" / "trace.json").is_file()
+    with pytest.raises(ValueError):
+        replace(obj, model=Model.AYA).run(route, state(), prompts, tmp_path / "aya")

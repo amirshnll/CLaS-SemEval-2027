@@ -49,9 +49,29 @@ class ExitStudy:
     precision: Precision
     tuning: Retuning
     anticipate: bool = False
+    horizon: int = 1
+
+    def __post_init__(self) -> None:
+        if self.horizon != 1 and (not self.anticipate or self.model != Model.LLAMA):
+            raise ValueError("Multi-token comparisons require anticipation on Llama")
 
     @staticmethod
-    def arms(recovery: Recovery, anticipate: bool) -> dict[str, ExitArm]:
+    def arms(
+        recovery: Recovery, anticipate: bool, horizon: int = 1
+    ) -> dict[str, ExitArm]:
+        if horizon != 1:
+            if not anticipate or recovery.escape:
+                raise ValueError(
+                    "Compare multi-token forecasts against unmodified recovery"
+                )
+            forecast = ExitPolicy(high=0.4, preview=8.0, filtered=True, horizon=horizon)
+            return {
+                "previous": ExitArm(recovery, replace(forecast, preview=0.0)),
+                "anticipate": ExitArm(recovery, forecast),
+                "context": ExitArm(replace(recovery, escape=0.7, patience=24)),
+                "mild": ExitArm(replace(recovery, escape=0.35, patience=24)),
+                "density": ExitArm(replace(recovery, escape=0.7, min_matches=16)),
+            }
         if not anticipate:
             return {
                 "previous": ExitArm(recovery),
@@ -94,13 +114,16 @@ class ExitStudy:
         recovery = Recovery(**config)
         keys = tuple(sha256(Split.normalized(q).encode()).hexdigest() for q in prompts)
         if (
-            option.method not in {"stream", "fixed"}
+            (
+                option.method not in {"stream", "fixed"}
+                and not (self.horizon > 1 and option.method == "base")
+            )
             or len(keys) < Reselection().minimum
             or len(set(keys)) != len(keys)
             or not all(q.strip() for q in prompts)
         ):
-            raise ValueError("Use continuous steering and fresh independent questions")
-        arms = self.arms(recovery, self.anticipate)
+            raise ValueError("Use compatible steering and fresh independent questions")
+        arms = self.arms(recovery, self.anticipate, self.horizon)
         forecast = Forecast.read(
             {"forecast": state, "policy": asdict(ExitPolicy())}, key
         )
@@ -170,16 +193,20 @@ class ExitStudy:
                 if trace:
                     Study.save(root / label / "trace.json", trace)
                 if audit is not None:
-                    reports = [
-                        asdict(
-                            audit.measure(
-                                ids, [int(item["step"]) for item in row], stops
+                    reports = []
+                    for ids, row in zip(
+                        generated, trace or [[] for _ in generated], strict=True
+                    ):
+                        if self.horizon > 1 and label == "previous":
+                            report = audit.exact(ids, row, stops)
+                        else:
+                            warnings = (
+                                [int(item["step"]) for item in row]
+                                if self.horizon == 1
+                                else []
                             )
-                        )
-                        for ids, row in zip(
-                            generated, trace or [[] for _ in generated], strict=True
-                        )
-                    ]
+                            report = audit.measure(ids, warnings, stops)
+                        reports.append(asdict(report))
                     Study.save(root / label / "tokens.json", generated)
                     Study.save(root / label / "onsets.json", reports)
         decision = ExitReview().decide(panels[:1], panels[1:])
@@ -196,6 +223,7 @@ def main() -> None:
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--batch", type=int, default=14)
     parser.add_argument("--anticipate", action="store_true")
+    parser.add_argument("--horizon", type=int, choices=[1, *range(6, 17)], default=1)
     args = parser.parse_args()
     state = json.loads(args.forecast.read_text(encoding="utf-8"))
     model = Model(state["model"])
@@ -224,7 +252,9 @@ def main() -> None:
             root / "run.json",
             json.loads(json.dumps(vars(args) | asdict(key), default=str)),
         )
-    study = ExitStudy(model, precision, tuning, args.anticipate)
+    study = ExitStudy(
+        model, precision, tuning, args.anticipate or args.horizon > 1, args.horizon
+    )
     routes[key.pair] = study.run(routes[key.pair], state, questions, root)
     Retuning.save(root, model, precision, routes)
 
