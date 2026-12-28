@@ -1,0 +1,96 @@
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import torch
+from torch import Tensor
+
+
+@dataclass(frozen=True)
+class Preview:
+    evidence: Tensor
+    threshold: float
+
+    def __post_init__(self) -> None:
+        if (
+            self.evidence.ndim != 1
+            or not self.evidence.numel()
+            or not (self.evidence.abs() <= 1).all()
+            or not 0 < self.threshold <= 1
+        ):
+            raise ValueError("Invalid language preview")
+
+    def risk(self, prefix: Tensor, scores: Tensor) -> Tensor:
+        if (
+            prefix.ndim != 2
+            or prefix.size(1) < 8
+            or prefix.dtype != torch.long
+            or scores.shape != (len(prefix), len(self.evidence))
+        ):
+            raise ValueError("Expected aligned histories and vocabulary scores")
+        ids = prefix[:, -16:]
+        values = self.evidence[ids.clamp_min(0)] * ids.ge(0)
+        established = (values > 0.35).sum(1) >= 2
+        clean = (values[:, -3:] >= -0.5).all(1)
+        target = established & clean & (values.sum(1) > 0.75)
+        top, indices = scores.topk(min(16, scores.size(1)), dim=1)
+        mass = top.float().softmax(1)
+        expected = (mass * self.evidence[indices]).sum(1)
+        return torch.where(target, (-expected).clamp(0, 1), 0.0)
+
+    def alert(self, risk: Tensor, active: Tensor) -> Tensor:
+        return active & (risk >= self.threshold)
+
+
+@dataclass(frozen=True)
+class LeadReport:
+    onsets: tuple[int, ...]
+    warnings: tuple[int, ...]
+    leads: tuple[int, ...]
+    missed: tuple[int, ...]
+    false_alarms: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class LeadAudit:
+    horizon: int = 8
+
+    def __post_init__(self) -> None:
+        if self.horizon < 1:
+            raise ValueError("Expected a positive prediction horizon")
+
+    def episodes(self, positions: Sequence[int], length: int) -> tuple[int, ...]:
+        events = []
+        previous = -1
+        for position in positions:
+            if not previous < position <= length:
+                raise ValueError("Expected ordered unique token positions")
+            if previous < 0 or position - previous > self.horizon:
+                events.append(position)
+            previous = position
+        return tuple(events)
+
+    def score(
+        self, warnings: Sequence[int], onsets: Sequence[int], length: int
+    ) -> LeadReport:
+        if (
+            length < 0
+            or (onsets and onsets[0] < 1)
+            or (warnings and warnings[-1] >= length)
+        ):
+            raise ValueError("Expected warnings before token generation")
+        alerts = self.episodes(warnings, length)
+        starts = self.episodes(onsets, length)
+        remaining = set(alerts)
+        leads = []
+        missed = []
+        for start in starts:
+            eligible = [p for p in remaining if 1 <= start - p <= self.horizon]
+            if not eligible:
+                missed.append(start)
+                continue
+            first = min(eligible)
+            remaining.remove(first)
+            leads.append(start - first)
+        return LeadReport(
+            starts, alerts, tuple(leads), tuple(missed), tuple(sorted(remaining))
+        )
