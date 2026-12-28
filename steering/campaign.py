@@ -20,6 +20,8 @@ from steering.monitor import Monitor
 from steering.store import Identity, PlanStore
 from steering.suite import Pair, Suite
 
+Readings = list[list[dict[str, object]]]
+
 
 @dataclass(frozen=True)
 class Archive:
@@ -51,10 +53,13 @@ class Archive:
         answers: list[str],
         stamp: str,
         gains: list[float],
+        readings: Readings | None = None,
     ) -> None:
         if (
             len(questions) != len(gains)
             or len(questions) != len(answers)
+            or readings is not None
+            and (len(readings) != len(questions) or not all(readings))
             or not questions
         ):
             raise ValueError("Incomplete generation")
@@ -68,12 +73,16 @@ class Archive:
             Submission(temp, track, key.model, method).write(
                 key.source, key.target, questions, answers
             )
-            proof = {
+            proof: dict[str, object] = {
                 "stamp": stamp,
                 "identity": asdict(key),
                 "sha256": hashlib.sha256((temp / name).read_bytes()).hexdigest(),
-                "multipliers": gains,
             }
+            if readings is None:
+                proof["multipliers"] = gains
+            else:
+                proof["prefill_multipliers"] = gains
+                proof["feedback"] = readings
             (self.receipts / name).write_text(
                 json.dumps(proof, indent=2, allow_nan=False), encoding="utf-8"
             )
@@ -172,7 +181,7 @@ class Campaign:
 
     @torch.inference_mode()
     def generate(
-        self, key: Identity, questions: list[str]
+        self, key: Identity, questions: list[str], readings: Readings | None = None
     ) -> tuple[list[str], list[float]]:
         responses: list[str] = []
         multipliers: list[float] = []
@@ -201,6 +210,8 @@ class Campaign:
                 )
                 responses.extend(self.runtime.decode(continuation.tokens))
                 multipliers.extend(continuation.frames[0].scale.tolist())
+                if readings is not None:
+                    readings.extend(continuation.readings())
                 continue
             tokens = self.runtime.encode(questions[start : start + self.batch])
             if self.routes is not None and correction is not None:
@@ -231,9 +242,14 @@ class Campaign:
             with Monitor(out).stage(key.pair):
                 start = monotonic()
                 torch.cuda.reset_peak_memory_stats(self.runtime.device)
-                replies, gains = self.generate(key, questions)
+                readings: Readings | None = (
+                    []
+                    if self.routes is not None and pair in self.routes.feedback
+                    else None
+                )
+                replies, gains = self.generate(key, questions, readings)
                 self.archive.publish(
-                    key, self.method, track, questions, replies, stamp, gains
+                    key, self.method, track, questions, replies, stamp, gains, readings
                 )
                 info = {
                     "pair": key.pair,
