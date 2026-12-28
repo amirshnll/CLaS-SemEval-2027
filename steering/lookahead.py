@@ -28,8 +28,9 @@ class Lookahead:
         scale = float(getattr(decoder.model, "logit_scale", 1.0))
         return cast(Tensor, head(norm(x[:, None]))[:, 0] * scale)
 
-    @staticmethod
-    def layer(decoder: Decoder) -> int:
+    def layer(self, decoder: Decoder) -> int:
+        if self.preview.cues is not None and not self.preview.cues.shared:
+            return decoder.depth - 1
         return max(0, decoder.depth - 2)
 
     @contextmanager

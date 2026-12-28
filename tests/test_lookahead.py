@@ -9,6 +9,34 @@ from steering.recurrence import Recurrence
 from tests.models import TestModels
 
 
+def test_distinct_scripts_use_the_last_residual_before_normalization() -> None:
+    from steering.cues import TokenCues
+    from steering.exit_control import ExitController, ExitPolicy
+    from tests.test_exit_control import monitor
+
+    decoder = TestModels.decoder("llama", 120)
+    model = monitor().model
+    cues = TokenCues.build(["日"] * 120, model.table[:, 0], "fa", "ja")
+    audit = ExitController(
+        model, ExitPolicy(high=0.4, preview=0.0, filtered=True), cues
+    )
+    assert audit.ahead is not None
+    assert audit.ahead.layer(decoder) == decoder.depth - 1
+    initial = ExitController(model, ExitPolicy(preview=0.0))
+    assert initial.ahead is not None
+    assert initial.ahead.layer(decoder) == decoder.depth - 2
+    shared = TokenCues.build([" kwa"] * 120, model.table[:, 0], "de", "sw")
+    latin = ExitController(model, audit.policy, shared)
+    assert latin.ahead is not None
+    assert latin.ahead.layer(decoder) == decoder.depth - 2
+    h = Recurrence(1, torch.device("cpu"), {0})
+    last = decoder.layer(decoder.depth - 1).block
+    with audit.ahead.observe(decoder, h, torch.ones(16)):
+        assert last._forward_hooks
+        assert not decoder.model.get_submodule("lm_head")._forward_hooks
+    assert not last._forward_hooks
+
+
 def test_preview_is_causal_and_does_not_change_the_prompt_or_inactive_rows() -> None:
     block = torch.nn.Identity()
     history = Recurrence(3, torch.device("cpu"), {0})
