@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import torch
 
 from steering.adaptive import Option
@@ -54,6 +57,58 @@ def test_transfer_uses_strong_same_source_donors_only_when_held_out_error_falls(
     assert base.select([q], torch.eye(4)[:1]) != result.portfolio.select(
         [q], torch.eye(4)[:1]
     )
+
+
+def test_donor_cannot_change_a_choice_without_matched_confirmation(
+    tmp_path: Path,
+) -> None:
+    base, profiles = trials()
+    transfer = KnowledgeTransfer.fit(base, profiles)
+    original = base.evidence["de", "sw"]
+    competing = original.flip(0)
+    transfer.portfolio.evidence["de", "sw"] = competing
+    queries = [Prompt("de", "sw", "held out")]
+    x = torch.eye(4)[:1]
+    source = base.select(queries, x)[0]
+    proposal = transfer.portfolio.select(queries, x)[0]
+    assert proposal.option != source.option
+    path = tmp_path / "routes.json"
+
+    def accepted(before: float, after: float, *, complete: bool = True) -> bool:
+        rows = [
+            {
+                "name": o.name,
+                "rows": [
+                    {
+                        "hit": True,
+                        "fidelity": {
+                            "similarity": score,
+                            "margin": 0.1,
+                            "missing_numbers": 0.0,
+                            "repetition_rate": 0.1,
+                            "empty": False,
+                        },
+                    }
+                ]
+                * 4,
+            }
+            for o, score in [(source.option, before), (proposal.option, after)]
+        ]
+        path.write_text(
+            json.dumps(
+                {
+                    "model": base.model.value,
+                    "revision": base.model.revision,
+                    "routes": {"de_to_sw": {"confirm": rows if complete else rows[:1]}},
+                }
+            )
+        )
+        calibrated = transfer.confirmed(base, path)
+        return calibrated.select(queries, x)[0].option == proposal.option
+
+    assert not accepted(0.8, 0.3)
+    assert not accepted(0.5, 0.8, complete=False)
+    assert accepted(0.5, 0.8)
 
 
 def test_donors_never_cross_sources() -> None:

@@ -101,7 +101,12 @@ class Deployment:
             )
             rt = Runtime.load(model.value, model.revision, precision, device)
             runner = Parallel(
-                rt, profiles, encoder, Detector.load(), transfer.portfolio, predictor
+                rt,
+                profiles,
+                encoder,
+                Detector.load(),
+                transfer.confirmed(base, folder / "routes.json"),
+                predictor,
             )
         cls(runner).publish(schedule, track, out, root, batch, limit)
 

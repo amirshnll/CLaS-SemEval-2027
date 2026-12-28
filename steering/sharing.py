@@ -1,12 +1,16 @@
+import json
 from dataclasses import dataclass, replace
+from pathlib import Path
+from statistics import mean
 
 import torch
 from torch import Tensor
 from torch.nn.functional import cosine_similarity
 
 from clas.languages import HIGH, LOW
+from steering.meaning import Fidelity
 from steering.moments import Profiles
-from steering.portfolio import Portfolio
+from steering.portfolio import Decision, Portfolio, Prompt
 from steering.routing import Pair
 
 
@@ -19,9 +23,90 @@ class Link:
 
 
 @dataclass(frozen=True)
+class Confirmation:
+    size: int
+    hits: int
+    fidelity: float
+    repetition: float
+
+    def improves(self, base: "Confirmation") -> bool:
+        return (
+            self.size == base.size
+            and self.size >= 2
+            and self.hits >= base.hits
+            and self.fidelity >= base.fidelity
+            and self.repetition <= base.repetition + 0.01
+            and (self.hits > base.hits or self.fidelity > base.fidelity + 0.01)
+        )
+
+
+@dataclass(frozen=True)
+class VerifiedPortfolio(Portfolio):
+    local: Portfolio
+    confirmation: dict[Pair, dict[str, Confirmation]]
+
+    def select(self, prompts: list[Prompt], queries: Tensor) -> list[Decision]:
+        existing = self.local.select(prompts, queries)
+        proposed = super().select(prompts, queries)
+        for i, (prompt, current, new) in enumerate(
+            zip(prompts, existing, proposed, strict=True)
+        ):
+            if new.option == current.option:
+                continue
+            scores = self.confirmation.get(prompt.pair, {})
+            previous = scores.get(current.option.name)
+            candidate = scores.get(new.option.name)
+            if (
+                previous is None
+                or candidate is None
+                or not candidate.improves(previous)
+            ):
+                proposed[i] = current
+        return proposed
+
+
+@dataclass(frozen=True)
 class KnowledgeTransfer:
     portfolio: Portfolio
     links: dict[Pair, Link]
+
+    def confirmed(self, base: Portfolio, path: Path) -> VerifiedPortfolio:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            record["model"] != base.model.value
+            or record["revision"] != base.model.revision
+            or self.portfolio.model != base.model
+            or self.portfolio.options != base.options
+        ):
+            raise ValueError("Mismatched confirmation data")
+        evidence: dict[Pair, dict[str, Confirmation]] = {}
+        for s, t in self.links:
+            scores = {}
+            for trial in record["routes"][f"{s}_to_{t}"].get("confirm", []):
+                rows = trial["rows"]
+                if (
+                    not rows
+                    or trial["name"] in scores
+                    or any(type(r["hit"]) is not bool for r in rows)
+                ):
+                    raise ValueError("Invalid confirmation trials")
+                values = [Fidelity(**r["fidelity"]) for r in rows]
+                scores[trial["name"]] = Confirmation(
+                    len(rows),
+                    sum(r["hit"] for r in rows),
+                    mean(f.value for f in values),
+                    mean(f.repetition_rate for f in values),
+                )
+            evidence[s, t] = scores
+        return VerifiedPortfolio(
+            base.model,
+            base.options,
+            self.portfolio.evidence,
+            base.examples,
+            base.excluded,
+            base,
+            evidence,
+        )
 
     @staticmethod
     def validate(rows: Tensor, donor: Tensor, pair: Pair) -> Link | None:
