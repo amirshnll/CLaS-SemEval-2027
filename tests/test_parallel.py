@@ -1,0 +1,86 @@
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import pytest
+import torch
+
+from steering.competition import Corpus, Model
+from steering.decoder import Precision, Runtime
+from steering.moments import Profiles
+from steering.parallel import Parallel, Schedule
+from steering.portfolio import Portfolio, Prompt
+from tests.models import TestModels
+from tests.test_portfolio import routes
+
+
+def test_workload_preserves_order_for_different_question_counts(tmp_path: Path) -> None:
+    (tmp_path / "fr.txt").write_text("a\nb\nc\n")
+    (tmp_path / "de.txt").write_text("x\ny\n")
+    pairs = [("de", "sw"), ("fr", "ja"), ("de", "ja")]
+    task = Schedule(Corpus(tmp_path), pairs)
+    batches = list(task.batches(4))
+    assert [len(batch) for batch in batches] == [4, 3]
+    assert [x.text for batch in batches for x in batch] == [
+        "x",
+        "a",
+        "x",
+        "y",
+        "b",
+        "y",
+        "c",
+    ]
+    with pytest.raises(ValueError):
+        list(task.batches(0))
+    with pytest.raises(ValueError):
+        list(Schedule(Corpus(tmp_path), pairs * 2).batches(4))
+
+
+@pytest.mark.parametrize(
+    "model,architecture", [(Model.LLAMA, "llama"), (Model.AYA, "cohere2")]
+)
+def test_parallel_run_reaches_the_real_decoder_with_per_row_targets_and_raw_outputs(
+    tmp_path: Path, model: Model, architecture: str
+) -> None:
+    path, folder = routes(tmp_path, model)
+    encoder = Mock()
+    encoder.encode.return_value = torch.eye(4)
+    portfolio = Portfolio.load(model, Precision.FP16, path, folder, encoder)
+    prompts = [Prompt("de", "sw", "held out"), Prompt("de", "ja", "another")]
+    encoder.encode.return_value = torch.eye(4)[:2]
+    states = torch.randn(3, 2, 16)
+    profiles = Profiles(
+        ("de", "sw", "ja"),
+        states,
+        states,
+        torch.zeros_like(states),
+        states.unsqueeze(2),
+        (4, 4, 4),
+    )
+    rt = Runtime(TestModels.decoder(architecture, 64), Mock(), torch.device("cpu"))
+    runner = Parallel(rt, profiles, encoder, Mock(), portfolio)
+    with (
+        patch.object(Runtime, "encode") as encode,
+        patch.object(Runtime, "decode", return_value=[" first ", " second "]),
+    ):
+        from steering.decoder import Tokens
+
+        ids = torch.tensor([[3, 4, 1], [9, 4, 1]])
+        encode.return_value = Tokens(
+            ids, torch.ones_like(ids), torch.tensor([[True, True, False]] * 2)
+        )
+        from dataclasses import replace
+
+        from steering.adaptive import Option
+
+        runner = replace(
+            runner,
+            portfolio=replace(
+                portfolio,
+                options=tuple(Option("stream", 0, float(i + 1)) for i in range(3)),
+            ),
+        )
+        result = runner.generate(prompts, 8)
+    encode.assert_called_once_with(["held out", "another"])
+    assert result.answers == [" first ", " second "]
+    assert [x["target"] for x in result.traces] == ["sw", "ja"]
+    assert result.tokens.size(0) == 2

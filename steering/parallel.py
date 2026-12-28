@@ -1,0 +1,106 @@
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import torch
+from torch import Tensor
+
+from steering.competition import Corpus, Model
+from steering.decoder import Runtime
+from steering.directions import PairDirections
+from steering.future_guard import FutureGuard
+from steering.guided_probe import GuidedProbe
+from steering.joint_policy import Choice
+from steering.language import Detector
+from steering.meaning import Encoder
+from steering.moments import Profiles
+from steering.portfolio import Portfolio, Prompt
+from steering.recovery import Recovery
+from steering.routing import Pair
+from steering.semantic_memory import SemanticMemory
+from steering.semantic_policy import SemanticPolicy
+
+
+@dataclass(frozen=True)
+class Schedule:
+    corpus: Corpus
+    pairs: list[Pair]
+
+    def batches(self, size: int) -> Iterator[list[Prompt]]:
+        if size < 1 or not self.pairs or len(set(self.pairs)) != len(self.pairs):
+            raise ValueError(
+                "Expected distinct language pairs and a positive batch size"
+            )
+        questions = {
+            s: self.corpus.lines(s) for s in dict.fromkeys(s for s, _ in self.pairs)
+        }
+        batch = []
+        for i in range(max(map(len, questions.values()))):
+            for s, t in self.pairs:
+                if i >= len(questions[s]):
+                    continue
+                batch.append(Prompt(s, t, questions[s][i]))
+                if len(batch) == size:
+                    yield batch
+                    batch = []
+        if batch:
+            yield batch
+
+
+@dataclass(frozen=True)
+class Responses:
+    answers: list[str]
+    traces: list[dict[str, object]]
+    tokens: Tensor
+
+
+@dataclass(frozen=True)
+class Parallel:
+    runtime: Runtime
+    profiles: Profiles
+    encoder: Encoder
+    detector: Detector
+    portfolio: Portfolio
+
+    @torch.inference_mode()
+    def generate(self, prompts: list[Prompt], limit: int = 1024) -> Responses:
+        if not prompts or not 1 <= limit <= 1024:
+            raise ValueError("Expected questions within the generation budget")
+        texts = [q.text for q in prompts]
+        vectors = self.encoder.encode(texts)
+        decisions = self.portfolio.select(prompts, vectors)
+        choices = [Choice(d.option, ()) for d in decisions]
+        batch = self.runtime.encode(texts)
+        if batch.content is None:
+            raise ValueError("Missing chat spans")
+        targets = tuple(q.target for q in prompts)
+        memory = SemanticMemory(
+            self.runtime, self.encoder, len(prompts), corroborate=True
+        )
+        guard = FutureGuard(memory, self.detector, texts, vectors, full_window=True)
+        gate = GuidedProbe(
+            batch.content,
+            None,
+            choices,
+            guard,
+            targets,
+            policy=SemanticPolicy(continuity=True),
+        )
+        directions = PairDirections(
+            self.runtime, self.profiles, tuple(q.pair for q in prompts)
+        )
+        sustain = 0.35 if self.portfolio.model == Model.LLAMA else 0.55
+        recovery = Recovery(sustain, 0.8, 24, True, 0.7, 0, 16)
+        run = recovery.generate(
+            directions, batch, gate.options[0], limit, probe=gate, choices=gate.options
+        )
+        traces = gate.receipts()
+        for row, d, q, gain in zip(
+            traces, decisions, prompts, run.gains.tolist(), strict=True
+        ):
+            row.update(
+                source=q.source,
+                gain=gain,
+                scores=d.scores,
+                candidates=[o.name for o in self.portfolio.options],
+            )
+        return Responses(self.runtime.decode(run.tokens), traces, run.tokens)
