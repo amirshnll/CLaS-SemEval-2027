@@ -1,9 +1,10 @@
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import torch
 from torch import Tensor
 
+from steering.answer_model import AnswerModel
 from steering.competition import Corpus, Model
 from steering.decoder import Runtime
 from steering.directions import PairDirections
@@ -18,6 +19,7 @@ from steering.recovery import Recovery
 from steering.routing import Pair
 from steering.semantic_memory import SemanticMemory
 from steering.semantic_policy import SemanticPolicy
+from steering.token_control import TokenControl
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,7 @@ class Parallel:
     encoder: Encoder
     detector: Detector
     portfolio: Portfolio
+    predictor: AnswerModel | None = None
 
     @torch.inference_mode()
     def generate(self, prompts: list[Prompt], limit: int = 1024) -> Responses:
@@ -68,6 +71,16 @@ class Parallel:
         texts = [q.text for q in prompts]
         vectors = self.encoder.encode(texts)
         decisions = self.portfolio.select(prompts, vectors)
+        if self.predictor is not None and self.predictor.model != self.portfolio.model:
+            raise ValueError("Model and predictions do not match")
+        forecasts = (
+            self.predictor.predict(prompts, vectors)
+            if self.predictor is not None
+            else []
+        )
+        feedback = (
+            TokenControl.build(forecasts, self.runtime.device) if forecasts else None
+        )
         choices = [Choice(d.option, ()) for d in decisions]
         batch = self.runtime.encode(texts)
         if batch.content is None:
@@ -91,9 +104,29 @@ class Parallel:
         sustain = 0.35 if self.portfolio.model == Model.LLAMA else 0.55
         recovery = Recovery(sustain, 0.8, 24, True, 0.7, 0, 16)
         run = recovery.generate(
-            directions, batch, gate.options[0], limit, probe=gate, choices=gate.options
+            directions,
+            batch,
+            gate.options[0],
+            limit,
+            probe=gate,
+            choices=gate.options,
+            feedback=feedback,
         )
         traces = gate.receipts()
+        if feedback is not None:
+            for trace, forecast, count, total in zip(
+                traces,
+                forecasts,
+                feedback.counts.tolist(),
+                feedback.total.tolist(),
+                strict=True,
+            ):
+                trace.update(
+                    prediction=asdict(forecast),
+                    quality=forecast.quality,
+                    adjusted_tokens=count,
+                    mean_strength=total / max(1, count),
+                )
         for row, d, q, gain in zip(
             traces, decisions, prompts, run.gains.tolist(), strict=True
         ):

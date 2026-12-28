@@ -14,6 +14,7 @@ from steering.escape import Escape, EscapeState
 from steering.exit_control import ExitController
 from steering.impact import ImpactProbe
 from steering.recurrence import Recurrence
+from steering.token_control import TokenControl
 
 
 @dataclass(frozen=True)
@@ -144,11 +145,15 @@ class Recovery:
         history: Recurrence,
         update: Tensor,
         controller: ExitController | None = None,
+        feedback: TokenControl | None = None,
     ) -> Iterator[None]:
         def edit(
             module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
         ) -> Tensor:
-            change = self.scale(history, controller)[:, None] * update
+            scale = self.scale(history, controller)
+            if feedback is not None:
+                scale = feedback.adjust(history, output, update, scale)
+            change = scale[:, None] * update
             return output + change[:, None].to(output.dtype)
 
         with block.register_forward_hook(edit):
@@ -165,7 +170,12 @@ class Recovery:
         probe: ImpactProbe | None = None,
         *,
         choices: Sequence[Option] | None = None,
+        feedback: TokenControl | None = None,
     ) -> Generation:
+        if feedback is not None and (
+            controller is not None or option.method not in {"stream", "fixed"}
+        ):
+            raise ValueError("Token feedback requires continuous steering")
         if isinstance(correction, PairDirections) and (
             choices is None or controller is not None
         ):
@@ -247,7 +257,11 @@ class Recovery:
                 for index, update in updates.items():
                     stack.enter_context(
                         self.stream(
-                            decoder.layer(index).block, history, update, controller
+                            decoder.layer(index).block,
+                            history,
+                            update,
+                            controller,
+                            feedback,
                         )
                     )
             else:
@@ -281,6 +295,7 @@ class Recovery:
                         brake,
                         axis,
                         escape_state,
+                        feedback,
                     )
                     stack.enter_context(
                         probe.compare(preview, continuation.resume, limit)
@@ -301,6 +316,7 @@ class Continuation:
     escape: Escape
     axis: Tensor
     state: EscapeState
+    feedback: TokenControl | None = None
 
     @contextmanager
     def resume(
@@ -314,6 +330,9 @@ class Continuation:
                         decoder.layer(layer).block,
                         history,
                         update.index_select(0, rows),
+                        feedback=self.feedback.fork(rows)
+                        if self.feedback is not None
+                        else None,
                     )
                 )
             if self.memory is not None:
