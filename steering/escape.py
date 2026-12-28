@@ -12,12 +12,41 @@ from steering.recurrence import Recurrence
 
 
 @dataclass(frozen=True)
+class SemanticPulse:
+    start: Tensor
+    lag: Tensor
+    width: int
+
+    def fork(self, rows: Tensor) -> "SemanticPulse":
+        return SemanticPulse(
+            self.start.index_select(0, rows), self.lag.index_select(0, rows), self.width
+        )
+
+    def propose(self, step: int, delays: Tensor) -> None:
+        selected = delays.gt(0)
+        self.start.masked_fill_(selected, step)
+        self.lag.copy_(torch.where(selected, delays, self.lag))
+
+    def cancel(self, step: int, accepted: Tensor) -> None:
+        rejected = self.start.eq(step) & ~accepted
+        self.start.masked_fill_(rejected, 0)
+        self.lag.masked_fill_(rejected, 0)
+
+    def strength(self, history: Recurrence) -> Tensor:
+        remaining = (self.width - (history.step - self.start)).clamp(0, self.width)
+        return torch.where(
+            history.active & self.start.gt(0), remaining / self.width, 0.0
+        )
+
+
+@dataclass(frozen=True)
 class EscapeState:
     buffer: Tensor
     streak: Tensor
     matches: Tensor
     anchor: Tensor
     count: Tensor
+    pulse: SemanticPulse | None = None
 
     def fork(self, rows: Tensor) -> "EscapeState":
         return EscapeState(
@@ -26,6 +55,7 @@ class EscapeState:
             self.matches.index_select(0, rows),
             self.anchor.index_select(0, rows),
             self.count.index_select(0, rows),
+            self.pulse.fork(rows) if self.pulse is not None else None,
         )
 
 
@@ -77,13 +107,22 @@ class Escape:
         capacity = max(history.horizon, history.span + 1)
         if state is None:
             initial = axis.new_zeros((capacity, len(rows), len(axis)))
+            pending = None
+            if probe is not None and probe.pulse_width:
+                pending = SemanticPulse(
+                    torch.zeros_like(history.last),
+                    torch.zeros_like(history.last),
+                    probe.pulse_width,
+                )
             state = EscapeState(
                 initial,
                 torch.zeros_like(history.last),
                 torch.zeros_like(history.last),
                 initial[0].float().clone(),
                 torch.ones_like(history.last),
+                pending,
             )
+        pulse = state.pulse
         buffer, streak, matches = state.buffer, state.streak, state.matches
         anchor, count = state.anchor, state.count
 
@@ -101,9 +140,13 @@ class Escape:
             x = output[:, 0]
             lag = history.lag
             semantic = probe.scan(history) if probe is not None else None
+            if pulse is not None and semantic is not None:
+                pulse.propose(history.step, semantic)
             period = (
                 lag if semantic is None else torch.where(semantic.gt(0), semantic, lag)
             )
+            if pulse is not None:
+                period = torch.where(pulse.lag.gt(0), pulse.lag, period)
             past = buffer[(history.step - period) % capacity, rows]
             if self.patience and history.step > history.span:
                 clean = history.active & (history.step - history.last > history.span)
@@ -128,12 +171,21 @@ class Escape:
                 ready &= matches >= self.min_matches
             if semantic is not None:
                 ready |= semantic.gt(0)
+            if pulse is not None:
+                weight = pulse.strength(history)
+                ready = torch.where(pulse.start.gt(0), weight.gt(0), ready)
+                blended = torch.lerp(x.float(), adjusted.float(), weight[:, None]).to(
+                    x.dtype
+                )
+                adjusted = torch.where(pulse.start.gt(0)[:, None], blended, adjusted)
             if enabled is not None:
                 ready &= enabled
             if probe is not None:
                 ready = probe.select(
                     history, ready, streak, matches, x, adjusted, past, axis
                 )
+                if pulse is not None and semantic is not None:
+                    pulse.cancel(history.step, ready)
             return torch.where(ready[:, None, None], adjusted[:, None], output)
 
         with block.register_forward_hook(edit):

@@ -31,6 +31,7 @@ class Preview:
 
 
 class ImpactProbe:
+    pulse_width: int = 0
     fields: ClassVar[tuple[str, ...]] = (
         "position",
         "log_period",
