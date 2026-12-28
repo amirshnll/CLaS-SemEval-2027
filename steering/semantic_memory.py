@@ -44,6 +44,7 @@ class SemanticMemory:
         threshold: float = 0.955,
         *,
         corroborate: bool = False,
+        compact: bool = False,
     ) -> None:
         if batch < 1 or not 0 < threshold <= 1:
             raise ValueError("Invalid semantic memory settings")
@@ -52,11 +53,29 @@ class SemanticMemory:
         self.batch = batch
         self.threshold = threshold
         self.corroborate = corroborate
+        self.compact = compact
         self.reset()
 
     def reset(self) -> None:
         self.events: list[list[SemanticEcho]] = [[] for _ in range(self.batch)]
         self.passages: list[list[Passage]] = [[] for _ in range(self.batch)]
+        self.cache: dict[str, Tensor] = {}
+        self.encoded = 0
+        self.reused = 0
+        self.inactive = 0
+
+    def _vectors(self, texts: list[str]) -> Tensor:
+        if not self.compact:
+            self.encoded += len(texts)
+            return normalize(self.encoder.encode(texts).float(), dim=1)
+        missing = list(dict.fromkeys(t for t in texts if t not in self.cache))
+        if missing:
+            fresh = normalize(self.encoder.encode(missing).float(), dim=1)
+            self.cache.update(zip(missing, fresh, strict=True))
+        self.encoded += len(missing)
+        self.reused += len(texts) - len(missing)
+        self.cache = {t: self.cache[t] for t in texts}
+        return torch.stack([self.cache[t] for t in texts])
 
     @torch.inference_mode()
     def scan(self, history: Recurrence) -> Tensor | None:
@@ -64,13 +83,17 @@ class SemanticMemory:
             return None
         if len(history.tokens) != self.batch or history.tokens.size(1) < self.span:
             raise ValueError("Incompatible semantic history")
-        texts = self.runtime.decode(history.tokens[:, -self.span :])
-        vectors = normalize(self.encoder.encode(texts).float(), dim=1)
+        active = history.active.tolist()
+        rows = [i for i, live in enumerate(active) if live or not self.compact]
+        self.inactive += self.batch - len(rows)
+        if not rows:
+            return None
+        tokens = history.tokens[:, -self.span :]
+        texts = self.runtime.decode(tokens if len(rows) == self.batch else tokens[rows])
+        vectors = self._vectors(texts)
         lags = [0] * self.batch
-        for i, (text, active, vector) in enumerate(
-            zip(texts, history.active.tolist(), vectors, strict=True)
-        ):
-            if not active:
+        for i, text, vector in zip(rows, texts, vectors, strict=True):
+            if not active[i]:
                 continue
             words = tuple(re.findall(r"\w+", text.casefold()))
             current = Passage(history.step, words, vector)

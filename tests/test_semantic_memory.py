@@ -95,3 +95,50 @@ def test_semantic_memory_does_not_retrieve_states_outside_the_activation_buffer(
     for _ in range(3):
         advance(h, 24)
         assert m.scan(h) is None
+
+
+def test_compact_memory_reuses_exact_text_and_keeps_original_row_indices() -> None:
+    runtime, encoder = Mock(), Mock()
+    first = "The cat is sleeping outside"
+    second = "The same cat sleeps outdoors"
+    runtime.decode.side_effect = [[first, first], [second, first]]
+    encoder.encode.side_effect = [
+        torch.tensor([[2.0, 0.0]]),
+        torch.tensor([[1.0, 0.0]]),
+    ]
+    h = Recurrence(3, torch.device("cpu"), {0})
+    m = SemanticMemory(runtime, encoder, 3, compact=True)
+    h.active[1] = False
+    advance(h, 24)
+    assert m.scan(h) is None
+    assert torch.equal(runtime.decode.call_args.args[0], h.tokens[[0, 2], -24:])
+    advance(h, 24)
+    lag = m.scan(h)
+    assert lag is not None and lag.tolist() == [24, 0, 0]
+    assert [len(row) for row in m.passages] == [2, 0, 2]
+    assert [c.args[0] for c in encoder.encode.call_args_list] == [[first], [second]]
+    assert (m.encoded, m.reused, m.inactive) == (2, 2, 2)
+    h.active.fill_(False)
+    advance(h, 24)
+    assert m.scan(h) is None
+    assert runtime.decode.call_count == encoder.encode.call_count == 2
+    assert m.inactive == 5
+    m.reset()
+    assert (m.encoded, m.reused, m.inactive) == (0, 0, 0)
+
+
+def test_compact_memory_never_reuses_vectors_between_runs() -> None:
+    runtime, encoder = Mock(), Mock()
+    runtime.decode.return_value = ["same"]
+    encoder.encode.side_effect = [torch.eye(2)[:1], torch.eye(2)[1:]]
+    m = SemanticMemory(runtime, encoder, 1, compact=True)
+    h = Recurrence(1, torch.device("cpu"), set())
+    advance(h, 24)
+    m.scan(h)
+    advance(h, 24)
+    m.scan(h)
+    assert m.reused == 1 and encoder.encode.call_count == 1
+    m.reset()
+    m.scan(h)
+    assert encoder.encode.call_count == 2
+    assert m.passages[0][0].vector.tolist() == [0, 1]
