@@ -4,6 +4,15 @@ import torch
 from steering.anticipation import LeadAudit, Preview
 
 
+def test_padded_output_columns_and_tokens_have_no_language_evidence() -> None:
+    preview = Preview(torch.tensor([0.0, 1.0, -1.0]), 0.5)
+    ids = torch.tensor([[1] * 7 + [4], [1] * 8])
+    scores = torch.tensor([[0.0, 0.0, 12.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 12.0]])
+    values = preview.risk(ids, scores)
+    assert values.tolist() == pytest.approx([1.0, 0.0], abs=0.001)
+    assert len(preview.evidence) == 3
+
+
 def test_preview_only_warns_when_a_target_prefix_is_about_to_change() -> None:
     table = torch.tensor([0.0, 0.9, -0.95, 0.0])
     lens = Preview(table, 0.55)

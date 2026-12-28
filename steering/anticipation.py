@@ -19,22 +19,30 @@ class Preview:
         ):
             raise ValueError("Invalid language preview")
 
+    def lookup(self, ids: Tensor) -> Tensor:
+        size = len(self.evidence)
+        return torch.where(
+            (ids >= 0) & (ids < size), self.evidence[ids.clamp(0, size - 1)], 0.0
+        )
+
     def risk(self, prefix: Tensor, scores: Tensor) -> Tensor:
         if (
             prefix.ndim != 2
             or prefix.size(1) < 8
             or prefix.dtype != torch.long
-            or scores.shape != (len(prefix), len(self.evidence))
+            or scores.ndim != 2
+            or len(scores) != len(prefix)
+            or scores.size(1) < len(self.evidence)
         ):
             raise ValueError("Expected aligned histories and vocabulary scores")
         ids = prefix[:, -16:]
-        values = self.evidence[ids.clamp_min(0)] * ids.ge(0)
+        values = self.lookup(ids)
         established = (values > 0.35).sum(1) >= 2
         clean = (values[:, -3:] >= -0.5).all(1)
         target = established & clean & (values.sum(1) > 0.75)
         top, indices = scores.topk(min(16, scores.size(1)), dim=1)
         mass = top.float().softmax(1)
-        expected = (mass * self.evidence[indices]).sum(1)
+        expected = (mass * self.lookup(indices)).sum(1)
         return torch.where(target, (-expected).clamp(0, 1), 0.0)
 
     def alert(self, risk: Tensor, active: Tensor) -> Tensor:
