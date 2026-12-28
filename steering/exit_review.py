@@ -19,6 +19,8 @@ class ExitComparison:
     trial: str
     lost: tuple[int, ...]
     recovered: tuple[int, ...]
+    unreliable: tuple[int, ...]
+    new_loops: tuple[int, ...]
     reduction: float
     wins: int
     losses: int
@@ -39,7 +41,23 @@ class ExitReview:
     def compare(old: Review, new: Review, threshold: float) -> ExitComparison:
         pairs = list(zip(old.rows, new.rows, strict=True))
         lost = tuple(i for i, (a, b) in enumerate(pairs) if a.hit and not b.hit)
-        recovered = tuple(i for i, (a, b) in enumerate(pairs) if not a.hit and b.hit)
+        gains = [i for i, (a, b) in enumerate(pairs) if not a.hit and b.hit]
+        recovered = tuple(
+            i
+            for i in gains
+            if new.rows[i].fidelity.repetition_rate <= 0.5
+            and not new.rows[i].fidelity.empty
+        )
+        unreliable = tuple(
+            i
+            for i in gains
+            if new.rows[i].fidelity.repetition_rate > 0.5 or new.rows[i].fidelity.empty
+        )
+        new_loops = tuple(
+            i
+            for i, (a, b) in enumerate(pairs)
+            if a.fidelity.repetition_rate <= 0.5 < b.fidelity.repetition_rate
+        )
         kept = [(a.fidelity, b.fidelity) for a, b in pairs if a.hit and b.hit]
         diff = [
             a.fidelity.repetition_rate - b.fidelity.repetition_rate for a, b in pairs
@@ -65,9 +83,9 @@ class ExitReview:
             reasons.append("numbers")
         if any(b.fidelity.empty for b in new.rows):
             reasons.append("empty")
-        if sum(r.fidelity.repetition_rate > 0.5 for r in new.rows) > sum(
-            r.fidelity.repetition_rate > 0.5 for r in old.rows
-        ):
+        if unreliable:
+            reasons.append("repetitive_recovery")
+        if new_loops:
             reasons.append("loops")
         if new.score < old.score:
             reasons.append("quality")
@@ -80,6 +98,8 @@ class ExitReview:
             new.name,
             lost,
             recovered,
+            unreliable,
+            new_loops,
             fmean(diff),
             wins,
             losses,

@@ -60,6 +60,28 @@ def test_a_language_swap_at_equal_accuracy_is_visible() -> None:
     assert "language" in item.reasons
 
 
+def test_severe_repetition_cannot_count_as_a_successful_language_recovery() -> None:
+    old = panel("previous", 0.9, False)
+    trial = panel("escaped", 0.55)
+    result = ExitReview().decide([old], [trial])
+    assert result.selected == "previous"
+    assert result.comparisons[0].recovered == ()
+    assert result.comparisons[0].unreliable == tuple(range(28))
+    assert "repetitive_recovery" in result.comparisons[0].reasons
+
+
+def test_equal_loop_totals_do_not_hide_a_new_failure() -> None:
+    old = panel("old", 0.41)
+    trial = panel("new", 0.1)
+    bad = panel("bad", 0.85).review.rows[0]
+    old = replace(old, review=Review("old", (bad, *old.review.rows[1:])))
+    trial = replace(trial, review=Review("new", (*trial.review.rows[:-1], bad)))
+    decision = ExitReview().decide([old], [trial])
+    assert decision.selected == "old"
+    assert decision.comparisons[0].new_loops == (27,)
+    assert "loops" in decision.comparisons[0].reasons
+
+
 def test_a_single_win_cannot_pass_multiple_paired_comparisons() -> None:
     old = panel("old", 0.6)
     improved = panel("early", 0.1)
