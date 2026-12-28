@@ -4,11 +4,14 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from steering.cues import TokenCues
+
 
 @dataclass(frozen=True)
 class Preview:
     evidence: Tensor
     threshold: float
+    cues: TokenCues | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -41,6 +44,8 @@ class Preview:
         clean = (values[:, -3:] >= -0.5).all(1)
         target = established & clean & (values.sum(1) > 0.75)
         top, indices = scores.topk(min(16, scores.size(1)), dim=1)
+        if self.cues is not None:
+            return torch.where(target, self.cues.support(ids, indices, top), 0.0)
         mass = top.float().softmax(1)
         expected = (mass * self.lookup(indices)).sum(1)
         return torch.where(target, (-expected).clamp(0, 1), 0.0)
