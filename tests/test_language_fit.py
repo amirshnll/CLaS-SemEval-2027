@@ -1,0 +1,71 @@
+import json
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+import torch
+
+from steering.language_fit import Examples, WindowLabels
+
+
+def test_repeated_outputs_share_a_group_and_test_questions_are_excluded(
+    tmp_path: Path,
+) -> None:
+    prompts = tmp_path / "de.txt"
+    prompts.write_text("Eins\nZwei\n")
+    answers = tmp_path / "answers.json"
+    answers.write_text(json.dumps(["answer one", "answer two"]))
+    samples = Examples.collect([(prompts, [answers, answers])], ["Drei"])
+    assert samples.questions == ["eins", "zwei"]
+    assert samples.rows == [(0, "answer one"), (1, "answer two")]
+    with pytest.raises(ValueError):
+        Examples.collect([(prompts, [answers])], [" EINS  "])
+    answers.write_text(json.dumps(["only one"]))
+    with pytest.raises(ValueError):
+        Examples.collect([(prompts, [answers])], [])
+
+
+def test_late_labels_ignore_ambiguous_and_repetitive_windows() -> None:
+    detector = Mock()
+    detector.identify.side_effect = lambda text: {
+        "say one thing in a natural way": "sw",
+        "and here we go in another language": "en",
+    }.get(text, "unk")
+    sampler = WindowLabels(Mock(), detector, "sw")
+    assert sampler.label("say one thing in a natural way") == 0
+    assert sampler.label("and here we go in another language") == 1
+    assert sampler.label("the same word over again " * 20) is None
+    assert sampler.label("an unknown language sample here") is None
+    assert sampler.label("113 254 174 221") is None
+    assert detector.identify.call_count == 3
+
+
+def test_future_text_does_not_enter_features_or_overwrite_question_ids() -> None:
+    tokenizer = Mock()
+    tokenizer.encode.return_value = list(range(72))
+    tokenizer.batch_decode.return_value = [
+        "this is a useful sentence",
+        "the other one is long enough",
+        "this is a useful sentence",
+    ]
+    detector = Mock()
+    detector.identify.side_effect = ["sw", "de", "unk"]
+    samples = Examples(["one", "two"], [(1, "abc")])
+    data = WindowLabels(tokenizer, detector, "sw").collect(samples)
+    assert data.questions.tolist() == [1, 1]
+    assert data.exits.tolist() == [0.0, 1.0]
+    assert data.prefixes[0, -8:].tolist() == list(range(8))
+    assert data.prefixes[1, -16:].tolist() == list(range(16))
+    assert torch.as_tensor(tokenizer.batch_decode.call_args.args[0])[
+        0
+    ].tolist() == list(range(8, 56))
+
+
+def test_audit_scores_future_predictions_against_a_constant_forecast() -> None:
+    stats = WindowLabels.report(
+        torch.tensor([0.1, 0.2, 0.9, 0.8]), torch.tensor([0.0, 0.0, 1.0, 1.0]), 0.5
+    )
+    assert stats["brier"] == pytest.approx(0.025)
+    assert stats["reference"] == pytest.approx(0.25)
+    assert stats["positives"] == 2
+    assert stats["wrong"] == 0
