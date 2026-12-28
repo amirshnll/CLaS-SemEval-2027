@@ -30,6 +30,8 @@ class Recurrence:
             len(self.tokens), dtype=torch.bool, device=self.tokens.device
         )
         self.lag = torch.zeros_like(self.active, dtype=torch.long)
+        self.last = torch.zeros_like(self.lag)
+        self.matches: list[Tensor] = []
         self.step = 0
 
     def observe(self, ids: Tensor) -> Tensor:
@@ -44,7 +46,17 @@ class Recurrence:
             matches = windows[:, :-1].eq(windows[:, -1:]).all(2)
             lag = matches.flip(1).int().argmax(1) + 1
             self.lag = torch.where(self.active & matches.any(1), lag, 0)
+            self.last = torch.where(self.lag > 0, self.step, self.last)
+        self.matches.append(self.lag)
         return self.lag
+
+    def events(self) -> list[list[int]]:
+        if not self.matches:
+            return [[] for _ in range(len(self.tokens))]
+        return [
+            [i for i, lag in enumerate(row, 1) if lag]
+            for row in torch.stack(self.matches, 1).tolist()
+        ]
 
     @contextmanager
     def track(self, embedding: nn.Module) -> Iterator[None]:

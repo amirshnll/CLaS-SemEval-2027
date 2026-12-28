@@ -1,0 +1,132 @@
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
+
+import torch
+from torch import Tensor, nn
+from torch.nn.functional import normalize
+
+from steering.adaptive import Correction, Option
+from steering.decoder import Tokens
+from steering.recurrence import Recurrence
+
+
+@dataclass(frozen=True)
+class Memory:
+    history: Recurrence
+    axis: Tensor
+    contrast: float
+
+    @contextmanager
+    def attach(self, block: nn.Module) -> Iterator[None]:
+        direction = normalize(self.axis.float(), dim=0)
+        history = self.history
+        indices = torch.arange(len(history.active), device=direction.device)
+        buffer = direction.new_zeros((history.horizon, len(indices), len(direction)))
+        average = torch.zeros_like(buffer[0])
+
+        def edit(
+            module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
+        ) -> Tensor:
+            if history.step == 0:
+                return output
+            if output.shape != (len(indices), 1, len(direction)):
+                raise ValueError("Expected one cached state per response")
+            x = output[:, 0].float()
+            past = buffer[(history.step - history.lag) % history.horizon, indices]
+            buffer[history.step % history.horizon].copy_(x)
+            deviation = past - average
+            component = deviation - (deviation @ direction)[:, None] * direction
+            average.lerp_(x, 1 / min(64, history.step))
+            adjusted = x - self.contrast * component
+            return torch.where(
+                (history.lag > 0)[:, None, None],
+                adjusted[:, None].to(output.dtype),
+                output,
+            )
+
+        with block.register_forward_hook(edit):
+            yield
+
+
+@dataclass(frozen=True)
+class Generation:
+    tokens: Tensor
+    gains: Tensor
+    events: list[list[int]]
+
+
+@dataclass(frozen=True)
+class Recovery:
+    sustain: float = 1.0
+    contrast: float = 0.8
+    release: int = 24
+
+    def __post_init__(self) -> None:
+        if (
+            not 0 <= self.sustain <= 1
+            or not 0 <= self.contrast <= 1
+            or not isinstance(self.release, int)
+            or self.release < 0
+        ):
+            raise ValueError("Invalid recovery settings")
+
+    def scale(self, history: Recurrence) -> Tensor:
+        fraction = min(1.0, max(0.0, (history.step - 8) / 16))
+        level = 1.0 - fraction * (1.0 - self.sustain)
+        if self.release == 0:
+            return torch.full_like(history.last, level, dtype=torch.float32)
+        recovery = ((history.step - history.last) / self.release).clamp(0, 1)
+        return torch.where(history.last > 0, recovery, 1.0) * level
+
+    @contextmanager
+    def stream(
+        self, block: nn.Module, history: Recurrence, update: Tensor
+    ) -> Iterator[None]:
+        def edit(
+            module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
+        ) -> Tensor:
+            change = self.scale(history)[:, None] * update
+            return output + change[:, None].to(output.dtype)
+
+        with block.register_forward_hook(edit):
+            yield
+
+    @torch.inference_mode()
+    def generate(
+        self, correction: Correction, batch: Tokens, option: Option, limit: int
+    ) -> Generation:
+        runtime = correction.runtime
+        decoder = runtime.decoder
+        config = decoder.model.generation_config
+        eos = config.eos_token_id if config is not None else None
+        stops = (
+            set(eos if isinstance(eos, list) else [eos]) if eos is not None else set()
+        )
+        history = Recurrence(len(batch.ids), runtime.device, stops)
+        gains = torch.ones(len(batch.ids), device=runtime.device)
+        if option.method not in {"base", "fixed"}:
+            gains = correction.gains(batch, {option.layer})[option.layer]
+        with ExitStack() as stack:
+            stack.enter_context(
+                history.track(decoder.model.get_submodule("model.embed_tokens"))
+            )
+            if option.method in {"fixed", "stream"}:
+                update = (
+                    gains[:, None]
+                    * correction.difference(option.layer)
+                    * option.strength
+                )
+                stack.enter_context(
+                    self.stream(decoder.layer(option.layer).block, history, update)
+                )
+            else:
+                if self.sustain != 1.0:
+                    raise ValueError("Tapering requires continuous steering")
+                stack.enter_context(correction.apply(batch, option, gains))
+            if self.contrast:
+                layer = max(0, decoder.depth - 5)
+                memory = Memory(history, correction.difference(layer), self.contrast)
+                stack.enter_context(memory.attach(decoder.layer(layer).block))
+            tokens = decoder.generate(batch, limit)
+        return Generation(tokens, gains, history.events())
