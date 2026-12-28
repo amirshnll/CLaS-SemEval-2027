@@ -9,10 +9,12 @@ import torch
 
 from steering.competition import Corpus, Model, Track
 from steering.decoder import Precision, Runtime
+from steering.deployment import Deployment
 from steering.experiment import Experiment, Settings
 from steering.language import Detector
 from steering.meaning import Encoder
 from steering.monitor import Monitor
+from steering.parallel import Schedule
 from steering.policy import Action
 from steering.selection import Development
 from steering.store import PlanStore
@@ -48,6 +50,7 @@ class Command:
     out: Path = Path("outputs")
     limit: int = 1024
     action: str | None = None
+    adaptive_dir: Path | None = None
 
     @classmethod
     def parse(cls, args: Sequence[str] | None = None) -> "Command":
@@ -106,6 +109,7 @@ class Command:
                 sub.add_argument("--layers", nargs="+", type=int)
             else:
                 sub.add_argument("--questions-dir", type=Path, required=True)
+                sub.add_argument("--adaptive-dir", type=Path)
                 sub.add_argument("--out", type=Path, required=True)
                 sub.add_argument("--limit", type=int, default=1024)
                 sub.add_argument(
@@ -129,6 +133,24 @@ class Command:
             self.model, self.precision, Track(self.track, self.t3_target), self.batch
         )
         settings.validate_limit(self.limit)
+        if self.adaptive_dir is not None:
+            if self.action is not None or self.mode != "generate":
+                raise ValueError(
+                    "An adaptive bundle cannot override the steering action"
+                )
+            Deployment.run(
+                self.adaptive_dir,
+                self.model,
+                self.precision,
+                torch.device("cuda", self.device),
+                Schedule(Corpus(self.questions_dir), self.pairs()),
+                Track(self.track, self.t3_target),
+                self.out,
+                self.reports,
+                self.batch,
+                self.limit,
+            )
+            return
         keys = [self.model.identity(s, t, self.precision) for s, t in self.pairs()]
         store = PlanStore(self.plans)
         if self.mode == "generate":
