@@ -111,7 +111,7 @@ class PairedRollout:
     ) -> list[Forecast]:
         if (
             type(width) is not int
-            or not 2 <= width <= 16
+            or not 2 <= width <= 32
             or selected.shape != history.active.shape
             or selected.dtype != torch.bool
             or not selected.any()

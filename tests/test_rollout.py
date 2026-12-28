@@ -39,7 +39,8 @@ def test_preview_matches_greedy_tokens_without_mutating_the_live_cache() -> None
     assert torch.equal(ids, batch.ids)
     with pytest.raises(ValueError):
         preview.extend(reference[:, 0], cache, mask[:, :-1], 4)
-    for width in [1, 17]:
+    assert preview.extend(reference[:, 0], cache, mask, 32).shape == (2, 32)
+    for width in [1, 33]:
         with pytest.raises(ValueError):
             preview.extend(reference[:, 0], cache, mask, width)
 

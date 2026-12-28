@@ -24,7 +24,8 @@ class Rollout:
         self, first: Tensor, cache: DynamicCache, mask: Tensor, width: int
     ) -> Tensor:
         if (
-            not 2 <= width <= 16
+            type(width) is not int
+            or not 2 <= width <= 32
             or first.ndim != 1
             or first.dtype != torch.long
             or len(cache) != self.depth
