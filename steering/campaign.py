@@ -1,7 +1,7 @@
 import argparse
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, time_ns
@@ -10,8 +10,10 @@ import torch
 
 from steering.adaptive import Correction, Option
 from steering.baselines import DiffMean, Lape
+from steering.branches import Branches
 from steering.competition import Corpus, Model, Submission, Track
 from steering.decoder import Precision, Runtime
+from steering.effects import EffectModel, Feedback
 from steering.experiment import Settings
 from steering.moments import Profiles
 from steering.monitor import Monitor
@@ -81,6 +83,7 @@ class Archive:
 @dataclass(frozen=True)
 class RouteBook:
     options: dict[Pair, Option]
+    feedback: dict[Pair, dict[str, object]] = field(default_factory=dict)
 
     def get(self, source: str, target: str) -> Option:
         return self.options[source, target]
@@ -105,12 +108,23 @@ class RouteBook:
         ):
             raise ValueError("Wrong model, revision or precision for these routes")
         options = {}
+        policies: dict[Pair, dict[str, object]] = {}
         for s, t in pairs:
             k = f"{s}_to_{t}"
             if k not in data["routes"]:
                 raise ValueError(f"Missing route for {k}")
             options[s, t] = Option(**data["routes"][k]["option"])
-        return cls(options)
+            policy = data["routes"][k].get("feedback")
+            if policy is not None:
+                fixed = DiffMean.for_model(model)
+                if method != "v7" or options[s, t] != Option(
+                    "fixed", fixed.layer, fixed.strength
+                ):
+                    raise ValueError(
+                        "Feedback requires the calibrated reference direction"
+                    )
+                policies[s, t] = EffectModel.read(policy, torch.device("cpu")).export()
+        return cls(options, policies)
 
 
 @dataclass(frozen=True)
@@ -149,6 +163,8 @@ class Campaign:
         }
         if self.routes is not None:
             data["option"] = asdict(self.routes.get(key.source, key.target))
+            if (key.source, key.target) in self.routes.feedback:
+                data["feedback"] = self.routes.feedback[key.source, key.target]
             data["plan"] = hashlib.sha256(self.plans.path(key).read_bytes()).hexdigest()
         if isinstance(self.reference, DiffMean):
             data["diffmean"] = asdict(self.reference)
@@ -162,12 +178,30 @@ class Campaign:
         multipliers: list[float] = []
         decoder = self.runtime.decoder
         correction = None
+        feedback = None
         if self.routes is not None:
+            params = self.routes.feedback.get((key.source, key.target))
+            if params is not None:
+                feedback = Feedback(EffectModel.read(params, self.runtime.device))
             plan = self.plans.resolve(key, self.runtime.device)
             correction = Correction(
                 self.runtime, self.profiles, key.source, key.target, plan
             )
         for start in range(0, len(questions), self.batch):
+            if feedback is not None:
+                runner = Branches(
+                    self.runtime,
+                    self.profiles,
+                    key.source,
+                    key.target,
+                    DiffMean.for_model(self.model),
+                )
+                continuation = runner.generate(
+                    questions[start : start + self.batch], feedback, self.limit
+                )
+                responses.extend(self.runtime.decode(continuation.tokens))
+                multipliers.extend(continuation.frames[0].scale.tolist())
+                continue
             tokens = self.runtime.encode(questions[start : start + self.batch])
             if self.routes is not None and correction is not None:
                 option = self.routes.get(key.source, key.target)

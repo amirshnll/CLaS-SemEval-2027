@@ -1,0 +1,95 @@
+import json
+from dataclasses import asdict
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+import torch
+
+from steering.adaptive import Option
+from steering.campaign import RouteBook
+from steering.competition import Model
+from steering.decoder import Precision
+from steering.effects import EffectModel
+from steering.guard import Review
+from steering.meaning import Fidelity
+from steering.ranking import Assessment
+from steering.retuning import Retuning
+from steering.study import Study
+from tests.test_effects import sample
+
+
+def grade(name: str, hits: int) -> Review:
+    return Review(
+        name,
+        tuple(
+            Assessment(i < hits, Fidelity(0.9, 0.12, 0, 0.02, False)) for i in range(28)
+        ),
+    )
+
+
+def test_promotion_requires_improvement_over_both_competitors(tmp_path: Path) -> None:
+    old = Option("stream", 16, 3.5)
+    learned = EffectModel.fit(sample())
+    failed = Study.route(
+        Model.LLAMA,
+        old,
+        learned,
+        [grade("current", 8), grade("fixed", 28), grade("policy", 24)],
+    )
+    assert failed["option"] == asdict(old)
+    assert "feedback" not in failed
+    passed = Study.route(
+        Model.LLAMA,
+        old,
+        learned,
+        [grade("current", 8), grade("fixed", 14), grade("policy", 24)],
+    )
+    Retuning.save(tmp_path, Model.LLAMA, Precision.FP16, {"de_to_sw": passed})
+    path = tmp_path / "routes.json"
+    pair = ("de", "sw")
+    book = RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "v7")
+    assert book.get(*pair) == Option("fixed", 20, 5.0)
+    assert book.feedback[pair] == learned.export()
+    data = json.loads(path.read_text())
+    data["routes"]["de_to_sw"]["option"] = asdict(old)
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "v7")
+
+
+def test_outcome_targets_keep_semantic_and_repetition_costs_separate() -> None:
+    a = Assessment(True, Fidelity(0.94, 0.1, 0, 0.0, False))
+    b = Assessment(True, Fidelity(0.94, 0.1, 1, 0.6, False))
+    scores = Study.outcomes([a, b])
+    assert scores.shape == (2, 3)
+    assert scores[0, 0] > scores[1, 0]
+    assert scores[0, 1] > scores[1, 1]
+    assert scores[:, 2].tolist() == pytest.approx([0.0, 0.6])
+
+
+def test_window_experiment_preserves_pairing_across_batches_and_skips_ended_prompts(
+    tmp_path: Path,
+) -> None:
+    from steering.branches import Branches, Continuations
+    from steering.pulses import Frame
+
+    branches = Mock(spec=Branches)
+    branches.runtime = Mock()
+    branches.runtime.decode.side_effect = lambda tokens: ["x"] * len(tokens)
+    branches.runtime.device = torch.device("cpu")
+    tokens = torch.ones(6, 23, dtype=torch.long)
+    tokens[3:, 10:] = 0
+    frame = Frame(torch.ones(6, 5), torch.ones(6), torch.ones(6, 2), torch.ones(6, 2))
+    branches.generate.return_value = Continuations(tokens, {16: frame}, {0})
+    evaluator = Mock()
+    evaluator.assess.return_value = list(grade("mock", 12).rows[:12])
+    evaluator.detector.identify.return_value = "sw"
+    study = Study(branches, evaluator, 2)
+    result = study.intervene(["a", "b", "c", "d"], Mock(), 16, tmp_path)
+    assert result.states.shape == (2, 5)
+    assert branches.generate.call_args_list[1].args[0] == ["c", "c", "c", "d", "d", "d"]
+    rows = json.loads((tmp_path / "pulse_16" / "samples.json").read_text())
+    assert len(rows) == 12
+    assert {r["question"] for r in rows if r["active"]} == {0, 2}
+    assert [r["factor"] for r in rows[:3]] == [1.0, 0.5, 1.5]
