@@ -9,6 +9,7 @@ from torch.nn.functional import normalize
 from steering.decoder import Runtime
 from steering.meaning import Encoder, Fidelity
 from steering.recurrence import Recurrence
+from steering.regulation import Regulator
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class SemanticMemory:
         *,
         corroborate: bool = False,
         compact: bool = False,
+        regulator: Regulator | None = None,
     ) -> None:
         if batch < 1 or not 0 < threshold <= 1:
             raise ValueError("Invalid semantic memory settings")
@@ -54,9 +56,14 @@ class SemanticMemory:
         self.threshold = threshold
         self.corroborate = corroborate
         self.compact = compact
+        if regulator is not None and (not compact or len(regulator.targets) != batch):
+            raise ValueError("Feedback requires compact windows for the same batch")
+        self.regulator = regulator
         self.reset()
 
     def reset(self) -> None:
+        if self.regulator is not None:
+            self.regulator.reset()
         self.events: list[list[SemanticEcho]] = [[] for _ in range(self.batch)]
         self.passages: list[list[Passage]] = [[] for _ in range(self.batch)]
         self.cache: dict[str, Tensor] = {}
@@ -122,4 +129,6 @@ class SemanticMemory:
                 self.events[i].append(
                     SemanticEcho(history.step, lag, float(similarity))
                 )
+        if self.regulator is not None:
+            self.regulator.observe(history, rows, texts, vectors, lags, self.span)
         return history.lag.new_tensor(lags) if any(lags) else None
