@@ -79,6 +79,7 @@ class Recovery:
     stable: bool = False
     escape: float = 0.0
     patience: int = 0
+    min_matches: int = 0
 
     def __post_init__(self) -> None:
         if (
@@ -90,9 +91,12 @@ class Recovery:
             or type(self.escape) not in {int, float}
             or not 0 <= self.escape <= 1
             or type(self.patience) is not int
-            or (self.patience != 0 and (not self.escape or self.patience < 12))
+            or type(self.min_matches) is not int
+            or (not self.escape and (self.patience or self.min_matches))
         ):
             raise ValueError("Invalid recovery settings")
+        if self.escape:
+            Escape(self.escape, self.patience, self.min_matches)
 
     def availability(self, history: Recurrence) -> Tensor:
         if self.release == 0:
@@ -186,7 +190,7 @@ class Recovery:
                 stack.enter_context(memory.attach(decoder.layer(layer).block))
             if self.escape:
                 layer = max(0, decoder.depth - 3)
-                brake = Escape(self.escape, self.patience)
+                brake = Escape(self.escape, self.patience, self.min_matches)
                 stack.enter_context(
                     brake.attach(
                         decoder.layer(layer).block,

@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import ClassVar
 
 import torch
 from torch import Tensor, nn
@@ -13,12 +14,18 @@ from steering.recurrence import Recurrence
 class Escape:
     fraction: float
     patience: int = 0
+    min_matches: int = 0
+    window: ClassVar[int] = 64
 
     def __post_init__(self) -> None:
         if not 0 < self.fraction <= 1:
             raise ValueError("Invalid escape fraction")
         if type(self.patience) is not int or (self.patience and self.patience < 12):
             raise ValueError("Expected a complete repetition window")
+        if type(self.min_matches) is not int or (
+            self.min_matches and not 12 <= self.min_matches <= self.window
+        ):
+            raise ValueError("Invalid count of recent matches")
 
     def adjust(self, states: Tensor, echoes: Tensor, axis: Tensor) -> Tensor:
         direction = normalize(axis.float(), dim=0)
@@ -38,6 +45,7 @@ class Escape:
         capacity = max(history.horizon, history.span + 1)
         buffer = axis.new_zeros((capacity, len(rows), len(axis)))
         streak = torch.zeros_like(history.last)
+        matches = torch.zeros_like(streak)
         anchor = buffer[0].float().clone()
         count = torch.ones_like(streak)
 
@@ -60,12 +68,20 @@ class Escape:
                 anchor.lerp_(delayed.float(), (clean / count)[:, None])
             buffer[history.step % capacity].copy_(x)
             streak.add_(1).masked_fill_((lag == 0) | ~history.active, 0)
+            if self.min_matches:
+                matches.add_(lag > 0)
+                if history.step > self.window:
+                    matches.sub_(history.matches[-self.window - 1].gt(0).long())
+                if history.step < self.window:
+                    return output
             if self.patience:
                 delta = self.adjust(x.float() - anchor, past.float() - anchor, axis)
                 adjusted = (anchor + delta).to(output.dtype)
             else:
                 adjusted = self.adjust(x, past, axis)
             ready = streak >= (self.patience or 6)
+            if self.min_matches:
+                ready &= matches >= self.min_matches
             return torch.where(ready[:, None, None], adjusted[:, None], output)
 
         with block.register_forward_hook(edit):

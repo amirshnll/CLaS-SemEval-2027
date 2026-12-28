@@ -168,7 +168,12 @@ class RouteBook:
             options[s, t] = Option(**data["routes"][k]["option"])
             config = data["routes"][k].get("recovery")
             if config is not None:
-                if method != "v7" or set(config) - {"stable", "escape", "patience"} != {
+                if method != "v7" or set(config) - {
+                    "stable",
+                    "escape",
+                    "patience",
+                    "min_matches",
+                } != {
                     "sustain",
                     "contrast",
                     "release",
@@ -233,10 +238,9 @@ class Campaign:
             data["option"] = asdict(self.routes.get(key.source, key.target))
             if (key.source, key.target) in self.routes.recovery:
                 recovery = asdict(self.routes.recovery[key.source, key.target])
-                if not recovery["patience"]:
-                    recovery.pop("patience")
-                if not recovery["escape"]:
-                    recovery.pop("escape")
+                for setting in ("min_matches", "patience", "escape"):
+                    if not recovery[setting]:
+                        recovery.pop(setting)
                 data["recovery"] = recovery
             if (key.source, key.target) in self.routes.feedback:
                 data["feedback"] = self.routes.feedback[key.source, key.target]

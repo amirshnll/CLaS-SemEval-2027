@@ -101,3 +101,51 @@ def test_patience_requires_an_active_escape_and_a_full_repeat_window() -> None:
             Escape(0.5, patience=cast(int, level))
         with pytest.raises(ValueError):
             Recovery(escape=0.5, patience=cast(int, level))
+
+
+def test_density_counts_interrupted_repeats_and_expires_old_matches() -> None:
+    history = Recurrence(2, torch.device("cpu"), {0})
+    block = torch.nn.Identity()
+    state = torch.tensor([[[7.0, 8.0]], [[5.0, 4.0]]])
+    with Escape(0.5, min_matches=16).attach(block, history, torch.tensor([1.0, 0.0])):
+        block(state)
+        for i in range(1, 65):
+            history.observe(torch.tensor([i, i]))
+            assert torch.equal(block(state), state)
+        for i in range(20):
+            history.observe(torch.tensor([90, 100 + i]))
+            assert torch.equal(block(state), state)
+        for i in range(20):
+            history.observe(torch.tensor([91, 91]))
+            changed = block(state)
+            if i < 19:
+                assert torch.equal(changed, state)
+        assert changed[0, 0].tolist() == [7.0, 4.0]
+        assert torch.equal(changed[1], state[1])
+        for i in range(65):
+            history.observe(torch.tensor([200 + i, 0]))
+            assert torch.equal(block(state), state)
+        for _ in range(20):
+            history.observe(torch.tensor([99, 91]))
+            assert torch.equal(block(state), state)
+
+
+def test_density_waits_for_a_full_window_and_needs_active_recovery() -> None:
+    from steering.recovery import Recovery
+
+    with pytest.raises(ValueError):
+        Recovery(min_matches=16)
+    for level in (-1, 1, 65, True):
+        with pytest.raises(ValueError):
+            Recovery(escape=0.7, min_matches=level)
+        with pytest.raises(ValueError):
+            Escape(0.7, min_matches=level)
+    history = Recurrence(1, torch.device("cpu"), {0})
+    block = torch.nn.Identity()
+    state = torch.tensor([[[2.0, 4.0]]])
+    with Escape(0.5, min_matches=16).attach(block, history, torch.tensor([1.0, 0.0])):
+        for i in range(63):
+            history.observe(torch.tensor([77]))
+            assert torch.equal(block(state), state)
+        history.observe(torch.tensor([77]))
+        assert block(state)[0, 0].tolist() == [2.0, 2.0]
