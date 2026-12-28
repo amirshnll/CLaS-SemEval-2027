@@ -5,6 +5,7 @@ import torch
 from torch import Tensor
 
 from steering.answer_model import AnswerModel
+from steering.channels import Atlas
 from steering.competition import Corpus, Model
 from steering.decoder import Runtime
 from steering.directions import PairDirections
@@ -15,9 +16,11 @@ from steering.joint_policy import Choice
 from steering.language import Detector
 from steering.meaning import Encoder
 from steering.moments import Profiles
+from steering.neurons import NeuronSteering
 from steering.portfolio import Portfolio, Prompt
 from steering.recovery import Recovery
 from steering.recurrence import Recurrence
+from steering.regulation import Regulator
 from steering.routing import Pair
 from steering.semantic_memory import SemanticMemory
 from steering.semantic_policy import SemanticPolicy
@@ -51,10 +54,19 @@ class Schedule:
 
 
 @dataclass(frozen=True)
+class EncodingWork:
+    questions: int
+    encoded: int
+    reused: int
+    inactive: int
+
+
+@dataclass(frozen=True)
 class Responses:
     answers: list[str]
     traces: list[dict[str, object]]
     tokens: Tensor
+    work: EncodingWork | None = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +98,17 @@ class Parallel:
     predictor: AnswerModel | None = None
     taper_layers: frozenset[int] = frozenset()
     fluency: bool = False
+    atlas: Atlas | None = None
+
+    def embeddings(self, texts: list[str]) -> tuple[Tensor, int]:
+        if self.atlas is None:
+            return self.encoder.encode(texts), len(texts)
+        unique = list(dict.fromkeys(texts))
+        vectors = self.encoder.encode(unique)
+        if len(unique) == len(texts):
+            return vectors, len(unique)
+        index = {text: i for i, text in enumerate(unique)}
+        return vectors[[index[text] for text in texts]], len(unique)
 
     @staticmethod
     def policy(model: Model, fluency: bool) -> Recovery:
@@ -99,7 +122,7 @@ class Parallel:
         if not prompts or not 1 <= limit <= 1024:
             raise ValueError("Expected questions within the generation budget")
         texts = [q.text for q in prompts]
-        vectors = self.encoder.encode(texts)
+        vectors, encoded = self.embeddings(texts)
         decisions = self.portfolio.select(prompts, vectors)
         if self.predictor is not None and self.predictor.model != self.portfolio.model:
             raise ValueError("Model and predictions do not match")
@@ -113,8 +136,19 @@ class Parallel:
             if self.taper_layers
             else None
         )
+        targets = tuple(q.target for q in prompts)
+        loop = None
+        neurons = None
+        if self.atlas is not None:
+            loop = Regulator(targets, vectors, forecasts, self.detector)
+            neurons = NeuronSteering(self.atlas, self.profiles, loop)
         feedback = (
-            TokenControl.build(forecasts, self.runtime.device, taper=taper)
+            TokenControl.build(
+                forecasts,
+                self.runtime.device,
+                taper=taper,
+                scale=loop.scale if loop else None,
+            )
             if forecasts
             else None
         )
@@ -122,9 +156,13 @@ class Parallel:
         batch = self.runtime.encode(texts)
         if batch.content is None:
             raise ValueError("Missing chat spans")
-        targets = tuple(q.target for q in prompts)
         memory = SemanticMemory(
-            self.runtime, self.encoder, len(prompts), corroborate=True
+            self.runtime,
+            self.encoder,
+            len(prompts),
+            corroborate=True,
+            compact=loop is not None,
+            regulator=loop,
         )
         guard = FutureGuard(memory, self.detector, texts, vectors, full_window=True)
         gate = GuidedProbe(
@@ -133,7 +171,8 @@ class Parallel:
             choices,
             guard,
             targets,
-            policy=SemanticPolicy(continuity=True),
+            policy=SemanticPolicy(continuity=True, joint=loop is not None),
+            interval=memory.span if loop else None,
         )
         directions = PairDirections(
             self.runtime, self.profiles, tuple(q.pair for q in prompts)
@@ -147,8 +186,22 @@ class Parallel:
             probe=gate,
             choices=gate.options,
             feedback=feedback,
+            neurons=neurons,
         )
         traces = gate.receipts()
+        if neurons is not None and loop is not None:
+            for trace, trials, cells, changes in zip(
+                traces,
+                loop.trials,
+                neurons.selected,
+                neurons.changes.tolist(),
+                strict=True,
+            ):
+                trace.update(
+                    corrections=[asdict(trial) for trial in trials],
+                    neurons=[asdict(cell) for cell in cells],
+                    neuron_changes=changes,
+                )
         if feedback is not None:
             for trace, forecast, count, total in zip(
                 traces,
@@ -177,4 +230,5 @@ class Parallel:
                 scores=d.scores,
                 candidates=[o.name for o in self.portfolio.options],
             )
-        return Responses(self.runtime.decode(run.tokens), traces, run.tokens)
+        work = EncodingWork(encoded, memory.encoded, memory.reused, memory.inactive)
+        return Responses(self.runtime.decode(run.tokens), traces, run.tokens, work)

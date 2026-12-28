@@ -11,6 +11,30 @@ from steering.deployment import Deployment
 from steering.parallel import Responses, Schedule
 
 
+@pytest.mark.parametrize("model", [Model.LLAMA, Model.AYA])
+def test_closed_loop_is_explicit_and_needs_calibration(model: Model) -> None:
+    args = [
+        "generate",
+        "--model",
+        model.value,
+        "--track",
+        "t1",
+        "--questions-dir",
+        "questions",
+        "--out",
+        "answers",
+    ]
+    with patch.object(Deployment, "run") as run:
+        with pytest.raises(ValueError, match="adaptive"):
+            Command.parse([*args, "--self-correcting"]).run()
+        run.assert_not_called()
+        args += ["--adaptive-dir", "bundle"]
+        Command.parse(args).run()
+        assert run.call_args.kwargs["self_correcting"] is False
+        Command.parse([*args, "--self-correcting"]).run()
+        assert run.call_args.kwargs["self_correcting"] is True
+
+
 def test_fluency_control_requires_llama_and_a_calibrated_bundle() -> None:
     args = [
         "generate",

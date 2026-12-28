@@ -32,7 +32,8 @@ class Deployment:
         batch: int,
         limit: int,
     ) -> None:
-        submission = Submission(out, track, self.runner.portfolio.model.value, "v8")
+        method = "v9" if self.runner.atlas is not None else "v8"
+        submission = Submission(out, track, self.runner.portfolio.model.value, method)
         monitor = Monitor(reports)
         questions: dict[tuple[str, str], list[str]] = {
             pair: [] for pair in schedule.pairs
@@ -52,6 +53,10 @@ class Deployment:
                 (reports / stage / "decisions.json").write_text(
                     json.dumps(response.traces, allow_nan=False), encoding="utf-8"
                 )
+                if response.work is not None:
+                    (reports / stage / "encoding.json").write_text(
+                        json.dumps(asdict(response.work)), encoding="utf-8"
+                    )
         for s, t in schedule.pairs:
             submission.write(s, t, questions[s, t], answers[s, t])
 
@@ -70,6 +75,7 @@ class Deployment:
         limit: int,
         *,
         fluency: bool = False,
+        self_correcting: bool = False,
     ) -> None:
         root = reports / f"adaptive_{time_ns()}"
         with Monitor(root).stage("load"):
@@ -94,6 +100,7 @@ class Deployment:
                 "batch": batch,
                 "limit": limit,
                 "fluency": fluency,
+                "self_correcting": self_correcting,
                 "recovery": asdict(Parallel.policy(model, fluency)),
                 "links": {
                     f"{s}_to_{t}": asdict(link)
@@ -112,6 +119,7 @@ class Deployment:
                 transfer.confirmed(base, folder / "routes.json"),
                 predictor,
                 fluency=fluency,
+                atlas=Atlas.rank(profiles, 64) if self_correcting else None,
             )
         cls(runner).publish(schedule, track, out, root, batch, limit)
 

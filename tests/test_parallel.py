@@ -1,16 +1,75 @@
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
 import torch
 
+from steering.adaptive import Option
+from steering.answer_model import Expectation
+from steering.channels import Atlas
 from steering.competition import Corpus, Model
-from steering.decoder import Precision, Runtime
+from steering.decoder import Precision, Runtime, Tokens
 from steering.moments import Profiles
 from steering.parallel import Parallel, Schedule
 from steering.portfolio import Portfolio, Prompt
 from tests.models import TestModels
 from tests.test_portfolio import routes
+
+
+@pytest.mark.parametrize(
+    "model,architecture", [(Model.LLAMA, "llama"), (Model.AYA, "cohere2")]
+)
+def test_closed_loop_uses_real_cached_steps_and_leaves_baseline_clean(
+    tmp_path: Path, model: Model, architecture: str
+) -> None:
+    torch.manual_seed(47)
+    path, folder = routes(tmp_path, model)
+    encoder = Mock()
+    encoder.encode.return_value = torch.eye(4)
+    portfolio = Portfolio.load(model, Precision.FP16, path, folder, encoder)
+    portfolio = replace(
+        portfolio, options=tuple(Option("stream", 0, float(i + 1)) for i in range(3))
+    )
+    prompts = [Prompt("de", "sw", "held out"), Prompt("de", "ja", "held out")]
+    encoder.encode.side_effect = lambda texts: torch.eye(4)[:1].expand(len(texts), -1)
+    states = torch.randn(3, 2, 16)
+    rates = torch.zeros(3, 2, 32)
+    rates[torch.arange(3), 0, torch.arange(3)] = 0.99
+    profiles = Profiles(
+        ("de", "sw", "ja"), states, rates, rates, states.unsqueeze(2), (400,) * 3
+    )
+    decoder = TestModels.decoder(architecture, 64)
+    assert decoder.model.generation_config is not None
+    decoder.model.generation_config.eos_token_id = None
+    rt = Runtime(decoder, Mock(), torch.device("cpu"))
+    predictor = Mock(model=model)
+    predictor.predict.return_value = [Expectation(0.9, 0.9, 0.9, 0.1)] * 2
+    detector = Mock()
+    detector.identify.return_value = "de"
+    base = Parallel(rt, profiles, encoder, detector, portfolio, predictor)
+    active = replace(base, atlas=Atlas.rank(profiles, 1))
+    ids = torch.tensor([[3, 4, 1], [3, 4, 1]])
+    batch = Tokens(ids, torch.ones_like(ids), torch.tensor([[True, True, False]] * 2))
+    with (
+        patch.object(Runtime, "encode", return_value=batch),
+        patch.object(Runtime, "decode", return_value=["Eine deutsche Antwort"] * 2),
+    ):
+        baseline = base.generate(prompts, 36)
+        changed = active.generate(prompts, 36)
+        restored = base.generate(prompts, 36)
+    assert torch.equal(restored.tokens, baseline.tokens)
+    assert torch.equal(changed.tokens[:, :25], baseline.tokens[:, :25])
+    assert changed.work is not None
+    assert changed.work.encoded == 1 and changed.work.reused == 1
+    assert changed.work.questions == 1
+    assert baseline.work is not None and baseline.work.questions == 2
+    assert all(t["corrections"] and t["neuron_changes"] != 0 for t in changed.traces)
+    assert all("corrections" not in t for t in baseline.traces)
+    assert all(
+        not m._forward_hooks and not m._forward_pre_hooks
+        for m in decoder.model.modules()
+    )
 
 
 def test_fluency_schedule_preserves_initial_steering_and_the_recovery_interval() -> (
@@ -104,16 +163,10 @@ def test_parallel_run_reaches_the_real_decoder_with_per_row_targets_and_raw_outp
         patch.object(Runtime, "encode") as encode,
         patch.object(Runtime, "decode", return_value=[" first ", " second "]),
     ):
-        from steering.decoder import Tokens
-
         ids = torch.tensor([[3, 4, 1], [9, 4, 1]])
         encode.return_value = Tokens(
             ids, torch.ones_like(ids), torch.tensor([[True, True, False]] * 2)
         )
-        from dataclasses import replace
-
-        from steering.adaptive import Option
-
         runner = replace(
             runner,
             portfolio=replace(
