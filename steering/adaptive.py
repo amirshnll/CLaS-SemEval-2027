@@ -44,7 +44,7 @@ class Option:
 
     def __post_init__(self) -> None:
         if (
-            self.method not in {"base", "scaled", "boundary", "stream"}
+            self.method not in {"base", "scaled", "boundary", "stream", "fixed"}
             or self.layer < 0
             or min(self.final, self.strength) <= 0
             or not isfinite(self.final + self.strength)
@@ -152,7 +152,9 @@ class Correction:
         block = decoder.layer(option.layer).block
         if gains.shape != (batch.ids.size(0),):
             raise ValueError("Mismatched question strengths")
-        if option.method == "stream":
+        if option.method in {"stream", "fixed"}:
+            if option.method == "fixed":
+                gains = torch.ones_like(gains)
             delta = gains[:, None] * self.difference(option.layer) * option.strength
             with self.stream(block, delta):
                 yield
@@ -183,7 +185,7 @@ class Correction:
         limit: int,
         known: dict[int, Tensor] | None = None,
     ) -> tuple[Tensor, Tensor]:
-        if option.method == "base":
+        if option.method in {"base", "fixed"}:
             gains = torch.ones(len(batch.ids), device=self.runtime.device)
         else:
             values = known if known is not None else self.gains(batch, {option.layer})

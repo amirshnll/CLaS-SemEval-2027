@@ -87,9 +87,16 @@ class RouteBook:
 
     @classmethod
     def read(
-        cls, path: Path, model: Model, precision: Precision, pairs: list[Pair]
+        cls,
+        path: Path,
+        model: Model,
+        precision: Precision,
+        pairs: list[Pair],
+        method: str = "v6",
     ) -> "RouteBook":
         data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("method", "v6") != method:
+            raise ValueError("Wrong method for these routes")
         settings = json.loads(path.with_name("run.json").read_text(encoding="utf-8"))
         if (data["model"], data["revision"], settings["precision"]) != (
             model.value,
@@ -210,7 +217,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True, type=Model)
     parser.add_argument("--precision", type=Precision, default=Precision.BF16)
-    parser.add_argument("--method", required=True, choices=["v6", "diffmean", "lape"])
+    parser.add_argument(
+        "--method", required=True, choices=["v6", "v7", "diffmean", "lape"]
+    )
     parser.add_argument("--profiles", required=True, type=Path)
     parser.add_argument("--plans", type=Path, default=Path("plans"))
     parser.add_argument("--routes", type=Path)
@@ -232,8 +241,8 @@ def main() -> None:
         for p in suite.pairs()
         if args.source in (None, p[0]) and args.target in (None, p[1])
     ]
-    if not pairs or (args.method == "v6") != (args.routes is not None):
-        raise ValueError("Check language selection and supply routes only for V6")
+    if not pairs or (args.method in {"v6", "v7"}) != (args.routes is not None):
+        raise ValueError("Check language selection and supply routes only for V6 or V7")
     Settings(
         model, args.precision, Campaign.track(suite, pairs[0]), args.batch
     ).validate_limit(args.limit)
@@ -245,8 +254,10 @@ def main() -> None:
         runtime = Runtime.load(model.value, model.revision, args.precision, device)
         routes = None
         reference: DiffMean | Lape | None = None
-        if args.method == "v6":
-            routes = RouteBook.read(args.routes, model, args.precision, pairs)
+        if args.method in {"v6", "v7"}:
+            routes = RouteBook.read(
+                args.routes, model, args.precision, pairs, args.method
+            )
         elif args.method == "diffmean":
             reference = DiffMean.for_model(model)
         else:
