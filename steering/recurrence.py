@@ -13,9 +13,15 @@ class Recurrence:
         stops: set[int],
         span: int = 12,
         horizon: int = 128,
+        early: bool = False,
     ) -> None:
-        if min(batch, span, horizon) < 1:
+        if min(batch, span, horizon) < 1 or early and (span < 12 or horizon < 4):
             raise ValueError("Invalid recurrence window")
+        self.early = early
+        if early:
+            periods = torch.arange(1, 5, device=device)
+            lengths = torch.maximum(6 - periods, 2 * periods)
+            self.ignore = torch.arange(7, -1, -1, device=device) >= lengths[:, None]
         self.span = span
         self.horizon = horizon
         self.tokens = torch.empty(
@@ -46,6 +52,14 @@ class Recurrence:
             matches = windows[:, :-1].eq(windows[:, -1:]).all(2)
             lag = matches.flip(1).int().argmax(1) + 1
             self.lag = torch.where(self.active & matches.any(1), lag, 0)
+        if self.early and self.step >= 6:
+            groups = self.tokens[:, -12:].unfold(1, 8, 1)
+            prior = groups[:, :-1].flip(1)
+            cycle = ((prior.eq(groups[:, -1:]) & prior.ge(0)) | self.ignore).all(2)
+            shortest = cycle.int().argmax(1) + 1
+            fallback = self.lag if self.step > self.span else torch.zeros_like(self.lag)
+            self.lag = torch.where(self.active & cycle.any(1), shortest, fallback)
+        if self.step > self.span or self.early:
             self.last = torch.where(self.lag > 0, self.step, self.last)
         self.matches.append(self.lag)
         return self.lag

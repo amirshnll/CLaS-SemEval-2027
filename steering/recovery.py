@@ -139,7 +139,12 @@ class Recovery:
         stops = (
             set(eos if isinstance(eos, list) else [eos]) if eos is not None else set()
         )
-        history = Recurrence(len(batch.ids), runtime.device, stops)
+        history = Recurrence(
+            len(batch.ids),
+            runtime.device,
+            stops,
+            early=controller is not None and controller.policy.early,
+        )
         gains = torch.ones(len(batch.ids), device=runtime.device)
         if option.method not in {"base", "fixed"}:
             gains = correction.gains(batch, {option.layer})[option.layer]

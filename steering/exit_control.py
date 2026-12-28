@@ -12,9 +12,14 @@ class ExitPolicy:
     floor: float = 1.0
     low: float = 0.05
     high: float = 0.45
+    early: bool = False
 
     def __post_init__(self) -> None:
-        if not 0 <= self.floor <= 1 or not 0 < self.low < self.high <= 1:
+        if (
+            not 0 <= self.floor <= 1
+            or not 0 < self.low < self.high <= 1
+            or not isinstance(self.early, bool)
+        ):
             raise ValueError("Invalid exit policy")
 
 

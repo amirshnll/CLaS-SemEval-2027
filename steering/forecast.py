@@ -43,8 +43,10 @@ class Forecast:
             or not isinstance(prior, (float, int))
             or not 0 < prior < 1
             or not isinstance(probe, dict)
-            or set(settings) != {"floor", "low", "high"}
-            or not all(type(v) in {int, float} for v in settings.values())
+            or set(settings) - {"early"} != {"floor", "low", "high"}
+            or not all(
+                type(settings[k]) in {int, float} for k in ("floor", "low", "high")
+            )
         ):
             raise ValueError("Incomplete forecast data")
         model = ExitModel.read(probe, torch.device("cpu"))
