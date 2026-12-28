@@ -9,6 +9,7 @@ from torch.nn.functional import normalize
 from steering.adaptive import Correction, Option
 from steering.counterfactual import PairedRollout
 from steering.decoder import Decoder, Tokens
+from steering.directions import PairDirections
 from steering.escape import Escape, EscapeState
 from steering.exit_control import ExitController
 from steering.impact import ImpactProbe
@@ -40,12 +41,12 @@ class Memory:
     def attach(
         self, block: nn.Module, state: MemoryState | None = None
     ) -> Iterator[MemoryState]:
-        direction = normalize(self.axis.float(), dim=0)
+        direction = normalize(self.axis.float(), dim=-1)
         history = self.history
         indices = torch.arange(len(history.active), device=direction.device)
         capacity = max(history.horizon, history.span + 1)
         if state is None:
-            initial = direction.new_zeros((capacity, len(indices), len(direction)))
+            initial = direction.new_zeros((capacity, len(indices), direction.size(-1)))
             state = MemoryState(
                 initial, torch.zeros_like(initial[0]), direction.new_zeros(len(indices))
             )
@@ -58,13 +59,13 @@ class Memory:
                 if self.stable:
                     average.copy_(output[:, -1].float())
                 return output
-            if output.shape != (len(indices), 1, len(direction)):
+            if output.shape != (len(indices), 1, direction.size(-1)):
                 raise ValueError("Expected one cached state per response")
             x = output[:, 0].float()
             past = buffer[(history.step - history.lag) % capacity, indices]
             buffer[history.step % capacity].copy_(x)
             deviation = past - average
-            component = deviation - (deviation @ direction)[:, None] * direction
+            component = Escape.perpendicular(deviation, direction)
             if self.stable:
                 clear = (history.step - history.last > history.span) & history.active
                 counts.add_(clear.float())
@@ -156,7 +157,7 @@ class Recovery:
     @torch.inference_mode()
     def generate(
         self,
-        correction: Correction,
+        correction: Correction | PairDirections,
         batch: Tokens,
         option: Option,
         limit: int,
@@ -165,6 +166,10 @@ class Recovery:
         *,
         choices: Sequence[Option] | None = None,
     ) -> Generation:
+        if isinstance(correction, PairDirections) and (
+            choices is None or controller is not None
+        ):
+            raise ValueError("Mixed batches require per-question choices")
         if probe is not None and not self.escape:
             raise ValueError("Impact prediction requires a repetition intervention")
         if controller is not None and not controller.policy.supports(option.method):
@@ -246,7 +251,7 @@ class Recovery:
                         )
                     )
             else:
-                if self.sustain != 1.0:
+                if self.sustain != 1.0 or isinstance(correction, PairDirections):
                     raise ValueError("Tapering requires continuous steering")
                 stack.enter_context(correction.apply(batch, option, gains))
             if self.contrast:
@@ -313,14 +318,22 @@ class Continuation:
                 )
             if self.memory is not None:
                 source, state = self.memory
-                memory = replace(source, history=history)
+                memory = replace(
+                    source,
+                    history=history,
+                    axis=source.axis
+                    if source.axis.ndim == 1
+                    else source.axis.index_select(0, rows),
+                )
                 block = decoder.layer(max(0, decoder.depth - 5)).block
                 stack.enter_context(memory.attach(block, state.fork(rows)))
             stack.enter_context(
                 self.escape.attach(
                     decoder.layer(max(0, decoder.depth - 3)).block,
                     history,
-                    self.axis,
+                    self.axis
+                    if self.axis.ndim == 1
+                    else self.axis.index_select(0, rows),
                     state=self.state.fork(rows),
                     enabled=switches,
                 )

@@ -160,7 +160,12 @@ class ImpactProbe:
                     cosine_similarity(candidate, question) - alignment,
                     (candidate - original).norm(dim=1)
                     / original.norm(dim=1).clamp_min(1e-8),
-                    cosine_similarity(original, axis.float()[None, :]),
+                    cosine_similarity(
+                        original,
+                        axis.float()[None, :]
+                        if axis.ndim == 1
+                        else axis[first].float(),
+                    ),
                     cosine_similarity(echoes[first].float(), question),
                 ),
                 1,

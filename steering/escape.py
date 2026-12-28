@@ -76,12 +76,19 @@ class Escape:
         ):
             raise ValueError("Invalid count of recent matches")
 
+    @staticmethod
+    def perpendicular(states: Tensor, direction: Tensor) -> Tensor:
+        weights = (
+            states @ direction if direction.ndim == 1 else (states * direction).sum(1)
+        )
+        return states - weights[:, None] * direction
+
     def adjust(self, states: Tensor, echoes: Tensor, axis: Tensor) -> Tensor:
-        direction = normalize(axis.float(), dim=0)
+        direction = normalize(axis.float(), dim=-1)
         x = states.float()
         past = echoes.float()
-        signal = x - (x @ direction)[:, None] * direction
-        repeated = normalize(past - (past @ direction)[:, None] * direction, dim=1)
+        signal = self.perpendicular(x, direction)
+        repeated = normalize(self.perpendicular(past, direction), dim=1)
         shared = (signal * repeated).sum(1).clamp_min(0)
         bound = self.fraction * signal.norm(dim=1)
         return (x - torch.minimum(shared, bound)[:, None] * repeated).to(states.dtype)
@@ -106,7 +113,7 @@ class Escape:
         rows = torch.arange(len(history.active), device=axis.device)
         capacity = max(history.horizon, history.span + 1)
         if state is None:
-            initial = axis.new_zeros((capacity, len(rows), len(axis)))
+            initial = axis.new_zeros((capacity, len(rows), axis.size(-1)))
             pending = None
             if probe is not None and probe.pulse_width:
                 pending = SemanticPulse(
@@ -135,7 +142,7 @@ class Escape:
                 if self.patience:
                     anchor.copy_(output[:, -1])
                 return output
-            if output.shape != (len(rows), 1, len(axis)):
+            if output.shape != (len(rows), 1, axis.size(-1)):
                 raise ValueError("Expected one cached state per response")
             x = output[:, 0]
             lag = history.lag
