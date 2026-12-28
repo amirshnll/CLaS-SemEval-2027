@@ -59,6 +59,11 @@ class ImpactProbe:
         )
         self.anchor = total / self.mask.sum(1, keepdim=True)
 
+    def choose(self, first: Tensor, values: Tensor) -> Tensor:
+        if self.rule is None:
+            return torch.zeros(len(values), dtype=torch.bool, device=values.device)
+        return self.rule.allow(values)
+
     def select(
         self,
         history: Recurrence,
@@ -97,17 +102,16 @@ class ImpactProbe:
             )
             if not torch.isfinite(values).all():
                 raise ValueError("Nonfinite intervention features")
-            if self.rule is not None:
-                accepted = self.rule.allow(values)
-                if (
-                    accepted.shape != (len(values),)
-                    or accepted.dtype != torch.bool
-                    or accepted.device != values.device
-                ):
-                    raise ValueError(
-                        "Expected one boolean decision for every new intervention"
-                    )
-                self.applied[first] = accepted
+            accepted = self.choose(first, values)
+            if (
+                accepted.shape != (len(values),)
+                or accepted.dtype != torch.bool
+                or accepted.device != values.device
+            ):
+                raise ValueError(
+                    "Expected one boolean decision for every new intervention"
+                )
+            self.applied[first] = accepted
             self.step[first] = history.step
             self.features[first] = values
         return torch.logical_and(ready, self.applied)
