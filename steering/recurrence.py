@@ -1,0 +1,67 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+import torch
+from torch import Tensor, nn
+
+
+class Recurrence:
+    def __init__(
+        self,
+        batch: int,
+        device: torch.device,
+        stops: set[int],
+        span: int = 12,
+        horizon: int = 128,
+    ) -> None:
+        if min(batch, span, horizon) < 1:
+            raise ValueError("Invalid recurrence window")
+        self.span = span
+        self.horizon = horizon
+        self.tokens = torch.empty(
+            (batch, span + horizon), dtype=torch.long, device=device
+        )
+        self.stops = torch.tensor(sorted(stops), dtype=torch.long, device=device)
+        self.reset()
+
+    def reset(self) -> None:
+        self.tokens.fill_(-1)
+        self.active = torch.ones(
+            len(self.tokens), dtype=torch.bool, device=self.tokens.device
+        )
+        self.lag = torch.zeros_like(self.active, dtype=torch.long)
+        self.step = 0
+
+    def observe(self, ids: Tensor) -> Tensor:
+        if ids.shape != self.active.shape or ids.dtype != torch.long:
+            raise ValueError("Expected one generated token per row")
+        self.step += 1
+        self.active = self.active & ~ids[:, None].eq(self.stops).any(1)
+        self.tokens = self.tokens.roll(-1, 1)
+        self.tokens[:, -1] = ids
+        if self.step > self.span:
+            windows = self.tokens.unfold(1, self.span, 1)
+            matches = windows[:, :-1].eq(windows[:, -1:]).all(2)
+            lag = matches.flip(1).int().argmax(1) + 1
+            self.lag = torch.where(self.active & matches.any(1), lag, 0)
+        return self.lag
+
+    @contextmanager
+    def track(self, embedding: nn.Module) -> Iterator[None]:
+        self.reset()
+        prefill = True
+
+        def record(module: nn.Module, inputs: tuple[Tensor, ...]) -> None:
+            nonlocal prefill
+            ids = inputs[0]
+            if ids.ndim != 2 or len(ids) != len(self.tokens):
+                raise ValueError("Unexpected generation batch")
+            if prefill:
+                prefill = False
+                return
+            if ids.size(1) != 1:
+                raise ValueError("Expected one cached decoding step")
+            self.observe(ids[:, 0])
+
+        with embedding.register_forward_pre_hook(record):
+            yield
