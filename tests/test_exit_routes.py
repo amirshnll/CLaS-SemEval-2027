@@ -82,6 +82,73 @@ def test_only_matching_continuous_recovery_can_use_a_forecast(tmp_path: Path) ->
         recipe.build(torch.device("cpu"), 120, [" Q1 "])
 
 
+def test_horizon_routes_require_cues_and_accept_a_base_plan(tmp_path: Path) -> None:
+    from typing import cast
+
+    pair = ("de", "sw")
+    book(tmp_path)
+    path = tmp_path / "routes.json"
+    data = json.loads(path.read_text())
+    route = data["routes"]["de_to_sw"]
+    route["option"] = asdict(Option("base", 0, 1.0))
+    route["recovery"] = asdict(Recovery(contrast=0.0))
+    policy = {
+        "floor": 1.0,
+        "low": 0.05,
+        "high": 0.4,
+        "preview": 0.0,
+        "filtered": True,
+        "horizon": 8,
+    }
+    route["exit"]["policy"] = policy
+    path.write_text(json.dumps(data))
+    routes = RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "v7")
+    assert routes.forecasts[pair].policy.horizon == 8
+    assert ExitPolicy().horizon == 1
+    for width in [True, 0, 2, 5, 8.5, 17]:
+        with pytest.raises(ValueError):
+            ExitPolicy(preview=2.0, filtered=True, horizon=cast(int, width))
+    with pytest.raises(ValueError):
+        ExitPolicy(preview=1.0, horizon=8)
+
+
+@torch.inference_mode()
+@pytest.mark.parametrize("method", ["base", "fixed"])
+def test_multistep_controller_is_installed_before_steering_and_resets_each_batch(
+    method: str,
+) -> None:
+    from steering.cues import TokenCues
+    from steering.decoder import Tokens
+    from steering.horizon import Horizon
+    from tests.models import TestModels
+
+    decoder = TestModels.decoder("llama", 120)
+    assert decoder.model.generation_config is not None
+    decoder.model.generation_config.eos_token_id = None
+    correction = MagicMock()
+    correction.runtime.device = torch.device("cpu")
+    correction.runtime.decoder = decoder
+    correction.difference.return_value = torch.ones(16)
+    model = monitor().model
+    cues = TokenCues.build(["日"] * 120, model.table[:, 0], "fa", "ja")
+    control = ExitController(
+        model, ExitPolicy(preview=0.0, filtered=True, horizon=8), cues
+    )
+    for count in (2, 1):
+        ids = torch.tensor([[1, 2], [4, 5]])[:count]
+        batch = Tokens(ids, torch.ones_like(ids))
+        recipe = Recovery(contrast=0.0)
+        option = Option(method, 0, 1.0)
+        expected = recipe.generate(correction, batch, option, 16)
+        actual = recipe.generate(correction, batch, option, 16, control)
+        assert isinstance(control.ahead, Horizon)
+        assert torch.equal(actual.tokens, expected.tokens)
+        assert len(control.readings()) == count
+        assert not any(
+            m._forward_hooks or m._forward_pre_hooks for m in decoder.model.modules()
+        )
+
+
 def test_exit_trace_follows_batch_order_and_only_enters_receipts(
     tmp_path: Path,
 ) -> None:

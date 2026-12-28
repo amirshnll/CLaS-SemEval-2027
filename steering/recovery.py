@@ -137,10 +137,14 @@ class Recovery:
         limit: int,
         controller: ExitController | None = None,
     ) -> Generation:
-        if controller is not None and option.method not in {"fixed", "stream"}:
-            raise ValueError("Exit control requires continuous steering")
+        if controller is not None and not controller.policy.supports(option.method):
+            raise ValueError(
+                "Expected continuous steering or a multi-token base forecast"
+            )
         runtime = correction.runtime
         decoder = runtime.decoder
+        if controller is not None:
+            controller.prepare(decoder, batch.mask)
         config = decoder.model.generation_config
         eos = config.eos_token_id if config is not None else None
         stops = (

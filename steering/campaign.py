@@ -126,10 +126,14 @@ class RouteBook:
         for pair, forecast in self.forecasts.items():
             if (
                 pair not in self.recovery
-                or self.options[pair].method not in {"stream", "fixed"}
+                or not forecast.policy.supports(self.options[pair].method)
+                or (
+                    forecast.policy.horizon > 1
+                    and forecast.identity.model != Model.LLAMA.value
+                )
                 or pair != (forecast.identity.source, forecast.identity.target)
             ):
-                raise ValueError("Exit control requires matching continuous recovery")
+                raise ValueError("Exit control requires compatible recovery and model")
 
     def get(self, source: str, target: str) -> Option:
         return self.options[source, target]
@@ -238,6 +242,8 @@ class Campaign:
                 data["feedback"] = self.routes.feedback[key.source, key.target]
             if (key.source, key.target) in self.routes.forecasts:
                 forecast = asdict(self.routes.forecasts[key.source, key.target])
+                if forecast["policy"]["horizon"] == 1:
+                    forecast["policy"].pop("horizon")
                 if not forecast["policy"]["filtered"]:
                     forecast["policy"].pop("filtered")
                 if forecast["policy"]["preview"] is None:

@@ -43,7 +43,7 @@ class Forecast:
             or not isinstance(prior, (float, int))
             or not 0 < prior < 1
             or not isinstance(probe, dict)
-            or set(settings) - {"early", "preview", "filtered"}
+            or set(settings) - {"early", "preview", "filtered", "horizon"}
             != {"floor", "low", "high"}
             or not all(
                 type(settings[k]) in {int, float} for k in ("floor", "low", "high")

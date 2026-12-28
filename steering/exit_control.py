@@ -5,9 +5,12 @@ from torch import Tensor
 
 from steering.anticipation import Preview
 from steering.cues import TokenCues
+from steering.decoder import Decoder
 from steering.departure import ExitModel, Windows
+from steering.horizon import Horizon
 from steering.lookahead import Lookahead
 from steering.recurrence import Recurrence
+from steering.rollout import Rollout
 
 
 @dataclass(frozen=True)
@@ -18,6 +21,7 @@ class ExitPolicy:
     early: bool = False
     preview: float | None = None
     filtered: bool = False
+    horizon: int = 1
 
     def __post_init__(self) -> None:
         if (
@@ -25,6 +29,9 @@ class ExitPolicy:
             or not 0 < self.low < self.high <= 1
             or not isinstance(self.early, bool)
             or not isinstance(self.filtered, bool)
+            or type(self.horizon) is not int
+            or self.horizon != 1
+            and (not self.filtered or not 6 <= self.horizon <= 16)
             or self.filtered
             and self.preview is None
             or self.preview is not None
@@ -35,6 +42,9 @@ class ExitPolicy:
             )
         ):
             raise ValueError("Invalid exit policy")
+
+    def supports(self, method: str) -> bool:
+        return method in {"stream", "fixed"} or (method == "base" and self.horizon > 1)
 
 
 class ExitController:
@@ -53,7 +63,7 @@ class ExitController:
         self.model = model
         self.policy = policy
         evidence = cues.history if cues is not None else model.table[:, 0]
-        self.ahead = (
+        self.ahead: Lookahead | Horizon | None = (
             Lookahead(Preview(evidence, policy.high, cues), policy.preview)
             if policy.preview is not None
             else None
@@ -61,6 +71,16 @@ class ExitController:
         self.samples: list[Tensor] = []
         self.level: Tensor | None = None
         self.batch = 0
+
+    def prepare(self, decoder: Decoder, mask: Tensor) -> None:
+        if self.policy.horizon > 1 and self.ahead is not None:
+            self.ahead = Horizon(
+                self.ahead.preview,
+                self.ahead.gain,
+                Rollout(decoder),
+                mask,
+                self.policy.horizon,
+            )
 
     def adjust(self, history: Recurrence, baseline: Tensor, release: Tensor) -> Tensor:
         if self.ahead is not None:
