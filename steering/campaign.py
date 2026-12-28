@@ -9,6 +9,7 @@ from time import monotonic, time_ns
 import torch
 
 from steering.adaptive import Correction, Option
+from steering.adaptive_engine import AdaptiveEngine
 from steering.baselines import DiffMean, Lape
 from steering.branches import Branches
 from steering.competition import Corpus, Model, Submission, Track
@@ -18,6 +19,7 @@ from steering.effects import EffectModel, Feedback
 from steering.exit_control import ExitController
 from steering.experiment import Settings
 from steering.forecast import Forecast
+from steering.guided_probe import GuidedProbe
 from steering.impact import ImpactProbe
 from steering.impact_plan import ImpactPlan
 from steering.moments import Profiles
@@ -310,6 +312,7 @@ class Campaign:
         cues = None
         rule = None
         horizon = 0
+        engine = None
         if self.routes is not None:
             impact = self.routes.impacts.get((key.source, key.target))
             if impact is not None:
@@ -319,6 +322,10 @@ class Campaign:
                     )
                 rule = impact.build(self.runtime.device, questions)
                 horizon = impact.horizon
+                if impact.adaptation is not None:
+                    engine = AdaptiveEngine.load(
+                        self.runtime, key.target, impact.adaptation, rule
+                    )
             forecast = self.routes.forecasts.get((key.source, key.target))
             if forecast is not None:
                 if key != forecast.identity or self.method != "v7":
@@ -369,16 +376,32 @@ class Campaign:
                         if forecast is not None and probe is not None
                         else None
                     )
-                    gate = None
-                    if rule is not None:
+                    gate: ImpactProbe | None = None
+                    choices = None
+                    if engine is not None:
+                        adaptive = engine.probe(
+                            questions[start : start + self.batch], tokens
+                        )
+                        gate = adaptive
+                        choices = adaptive.options
+                    elif rule is not None:
                         if tokens.content is None:
                             raise ValueError("Missing question mask")
                         gate = ImpactProbe(tokens.content, rule, horizon)
                     run = recovery.generate(
-                        correction, tokens, option, self.limit, watch, probe=gate
+                        correction,
+                        tokens,
+                        option,
+                        self.limit,
+                        watch,
+                        probe=gate,
+                        choices=choices,
                     )
                     if gate is not None and impacts is not None:
-                        impacts.extend(asdict(item) for item in gate.records())
+                        if isinstance(gate, GuidedProbe):
+                            impacts.extend(gate.receipts())
+                        else:
+                            impacts.extend(asdict(item) for item in gate.records())
                     if watch is not None and exits is not None:
                         exits.extend(watch.readings())
                     ids, gains = run.tokens, run.gains
