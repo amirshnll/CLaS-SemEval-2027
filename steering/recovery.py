@@ -15,6 +15,20 @@ from steering.recurrence import Recurrence
 
 
 @dataclass(frozen=True)
+class MemoryState:
+    buffer: Tensor
+    average: Tensor
+    counts: Tensor
+
+    def fork(self, rows: Tensor) -> "MemoryState":
+        return MemoryState(
+            self.buffer.index_select(1, rows),
+            self.average.index_select(0, rows),
+            self.counts.index_select(0, rows),
+        )
+
+
+@dataclass(frozen=True)
 class Memory:
     history: Recurrence
     axis: Tensor
@@ -22,14 +36,19 @@ class Memory:
     stable: bool = False
 
     @contextmanager
-    def attach(self, block: nn.Module) -> Iterator[None]:
+    def attach(
+        self, block: nn.Module, state: MemoryState | None = None
+    ) -> Iterator[MemoryState]:
         direction = normalize(self.axis.float(), dim=0)
         history = self.history
         indices = torch.arange(len(history.active), device=direction.device)
         capacity = max(history.horizon, history.span + 1)
-        buffer = direction.new_zeros((capacity, len(indices), len(direction)))
-        average = torch.zeros_like(buffer[0])
-        counts = direction.new_zeros(len(indices))
+        if state is None:
+            initial = direction.new_zeros((capacity, len(indices), len(direction)))
+            state = MemoryState(
+                initial, torch.zeros_like(initial[0]), direction.new_zeros(len(indices))
+            )
+        buffer, average, counts = state.buffer, state.average, state.counts
 
         def edit(
             module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
@@ -62,7 +81,7 @@ class Memory:
             )
 
         with block.register_forward_hook(edit):
-            yield
+            yield state
 
 
 @dataclass(frozen=True)

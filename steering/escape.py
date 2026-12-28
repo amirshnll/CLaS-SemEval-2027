@@ -12,6 +12,24 @@ from steering.recurrence import Recurrence
 
 
 @dataclass(frozen=True)
+class EscapeState:
+    buffer: Tensor
+    streak: Tensor
+    matches: Tensor
+    anchor: Tensor
+    count: Tensor
+
+    def fork(self, rows: Tensor) -> "EscapeState":
+        return EscapeState(
+            self.buffer.index_select(1, rows),
+            self.streak.index_select(0, rows),
+            self.matches.index_select(0, rows),
+            self.anchor.index_select(0, rows),
+            self.count.index_select(0, rows),
+        )
+
+
+@dataclass(frozen=True)
 class Escape:
     fraction: float
     patience: int = 0
@@ -45,14 +63,29 @@ class Escape:
         history: Recurrence,
         axis: Tensor,
         probe: ImpactProbe | None = None,
-    ) -> Iterator[None]:
+        *,
+        state: EscapeState | None = None,
+        enabled: Tensor | None = None,
+    ) -> Iterator[EscapeState]:
+        if enabled is not None and (
+            enabled.shape != history.active.shape
+            or enabled.dtype != torch.bool
+            or probe is not None
+        ):
+            raise ValueError("Expected a boolean intervention mask without a probe")
         rows = torch.arange(len(history.active), device=axis.device)
         capacity = max(history.horizon, history.span + 1)
-        buffer = axis.new_zeros((capacity, len(rows), len(axis)))
-        streak = torch.zeros_like(history.last)
-        matches = torch.zeros_like(streak)
-        anchor = buffer[0].float().clone()
-        count = torch.ones_like(streak)
+        if state is None:
+            initial = axis.new_zeros((capacity, len(rows), len(axis)))
+            state = EscapeState(
+                initial,
+                torch.zeros_like(history.last),
+                torch.zeros_like(history.last),
+                initial[0].float().clone(),
+                torch.ones_like(history.last),
+            )
+        buffer, streak, matches = state.buffer, state.streak, state.matches
+        anchor, count = state.anchor, state.count
 
         def edit(
             module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
@@ -89,6 +122,8 @@ class Escape:
             ready = streak >= (self.patience or 6)
             if self.min_matches:
                 ready &= matches >= self.min_matches
+            if enabled is not None:
+                ready &= enabled
             if probe is not None:
                 ready = probe.select(
                     history, ready, streak, matches, x, adjusted, past, axis
@@ -96,4 +131,4 @@ class Escape:
             return torch.where(ready[:, None, None], adjusted[:, None], output)
 
         with block.register_forward_hook(edit):
-            yield
+            yield state

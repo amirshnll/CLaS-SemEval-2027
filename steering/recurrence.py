@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from copy import copy
 
 import torch
 from torch import Tensor, nn
@@ -64,6 +65,20 @@ class Recurrence:
         self.matches.append(self.lag)
         return self.lag
 
+    def fork(self, rows: Tensor) -> "Recurrence":
+        if rows.ndim != 1 or rows.dtype != torch.long or not rows.numel():
+            raise ValueError("Expected a nonempty selection of response indices")
+        branch = copy(self)
+        branch.tokens = self.tokens.index_select(0, rows)
+        branch.active = self.active.index_select(0, rows)
+        branch.lag = self.lag.index_select(0, rows)
+        branch.last = self.last.index_select(0, rows)
+        branch.matches = []
+        if self.matches:
+            recent = torch.stack(self.matches).index_select(1, rows)
+            branch.matches = list(recent.unbind())
+        return branch
+
     def events(self) -> list[list[int]]:
         if not self.matches:
             return [[] for _ in range(len(self.tokens))]
@@ -73,9 +88,10 @@ class Recurrence:
         ]
 
     @contextmanager
-    def track(self, embedding: nn.Module) -> Iterator[None]:
-        self.reset()
-        prefill = True
+    def track(self, embedding: nn.Module, *, resume: bool = False) -> Iterator[None]:
+        if not resume:
+            self.reset()
+        prefill = not resume
 
         def record(module: nn.Module, inputs: tuple[Tensor, ...]) -> None:
             nonlocal prefill
