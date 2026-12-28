@@ -115,6 +115,16 @@ class ImpactProbe:
             return torch.zeros(len(values), dtype=torch.bool, device=values.device)
         return self.rule.allow(values)
 
+    def scan(self, history: Recurrence) -> Tensor | None:
+        return None
+
+    def record(
+        self, first: Tensor, step: int, values: Tensor, accepted: Tensor
+    ) -> None:
+        self.applied[first] = accepted
+        self.step[first] = step
+        self.features[first] = values
+
     def select(
         self,
         history: Recurrence,
@@ -164,9 +174,7 @@ class ImpactProbe:
                 )
             if self.horizon:
                 accepted = accepted & self.improves(history, first, current, proposal)
-            self.applied[first] = accepted
-            self.step[first] = history.step
-            self.features[first] = values
+            self.record(first, history.step, values, accepted)
         return torch.logical_and(ready, self.applied)
 
     def records(self) -> list[Intervention]:

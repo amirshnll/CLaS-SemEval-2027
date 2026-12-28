@@ -100,7 +100,11 @@ class Escape:
                 raise ValueError("Expected one cached state per response")
             x = output[:, 0]
             lag = history.lag
-            past = buffer[(history.step - lag) % capacity, rows]
+            semantic = probe.scan(history) if probe is not None else None
+            period = (
+                lag if semantic is None else torch.where(semantic.gt(0), semantic, lag)
+            )
+            past = buffer[(history.step - period) % capacity, rows]
             if self.patience and history.step > history.span:
                 clean = history.active & (history.step - history.last > history.span)
                 count.add_(clean)
@@ -122,6 +126,8 @@ class Escape:
             ready = streak >= (self.patience or 6)
             if self.min_matches:
                 ready &= matches >= self.min_matches
+            if semantic is not None:
+                ready |= semantic.gt(0)
             if enabled is not None:
                 ready &= enabled
             if probe is not None:

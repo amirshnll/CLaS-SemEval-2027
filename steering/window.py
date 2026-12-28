@@ -20,7 +20,7 @@ class Window:
 
 
 class AdaptiveProbe(ImpactProbe):
-    def __init__(self, mask: Tensor, rule: ImpactRule) -> None:
+    def __init__(self, mask: Tensor, rule: ImpactRule | None) -> None:
         super().__init__(mask, rule, horizon=8)
 
     def windows(self, history: Recurrence, first: Tensor, remaining: int) -> list[int]:
