@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 
@@ -162,6 +162,8 @@ class Recovery:
         limit: int,
         controller: ExitController | None = None,
         probe: ImpactProbe | None = None,
+        *,
+        choices: Sequence[Option] | None = None,
     ) -> Generation:
         if probe is not None and not self.escape:
             raise ValueError("Impact prediction requires a repetition intervention")
@@ -185,7 +187,32 @@ class Recovery:
             early=controller is not None and controller.policy.early,
         )
         gains = torch.ones(len(batch.ids), device=runtime.device)
-        if option.method not in {"base", "fixed"}:
+        updates: dict[int, Tensor] = {}
+        if choices is not None:
+            if (
+                len(choices) != len(batch.ids)
+                or not choices
+                or controller is not None
+                or option.method != "stream"
+                or any(
+                    c.method != "stream" or c.layer >= decoder.depth or c.final != 1.0
+                    for c in choices
+                )
+            ):
+                raise ValueError("Expected one continuous steering choice per question")
+            layers = {c.layer for c in choices}
+            factors = correction.gains(batch, layers)
+            strength = gains.new_tensor([c.strength for c in choices])
+            for index in sorted(layers):
+                selected = torch.tensor(
+                    [c.layer == index for c in choices], device=gains.device
+                )
+                gains = torch.where(selected, factors[index], gains)
+                scale = torch.where(selected, factors[index], 0.0)
+                updates[index] = (
+                    scale[:, None] * correction.difference(index) * strength[:, None]
+                )
+        elif option.method not in {"base", "fixed"}:
             gains = correction.gains(batch, {option.layer})[option.layer]
         preview = None
         escape_layer = max(0, decoder.depth - 3)
@@ -194,28 +221,30 @@ class Recovery:
                 controller is not None
                 or option.method not in {"fixed", "stream"}
                 or option.layer > escape_layer
+                or any(index > escape_layer for index in updates)
             ):
                 raise ValueError(
                     "The forecast needs continuous steering before the intervention"
                 )
             preview = PairedRollout(decoder, escape_layer, batch.mask)
-        update = None
         memory_state = None
         with ExitStack() as stack:
             stack.enter_context(
                 history.track(decoder.model.get_submodule("model.embed_tokens"))
             )
             if option.method in {"fixed", "stream"}:
-                update = (
-                    gains[:, None]
-                    * correction.difference(option.layer)
-                    * option.strength
-                )
-                stack.enter_context(
-                    self.stream(
-                        decoder.layer(option.layer).block, history, update, controller
+                if not updates:
+                    updates[option.layer] = (
+                        gains[:, None]
+                        * correction.difference(option.layer)
+                        * option.strength
                     )
-                )
+                for index, update in updates.items():
+                    stack.enter_context(
+                        self.stream(
+                            decoder.layer(index).block, history, update, controller
+                        )
+                    )
             else:
                 if self.sustain != 1.0:
                     raise ValueError("Tapering requires continuous steering")
@@ -239,11 +268,10 @@ class Recovery:
                     )
                 )
                 if preview is not None:
-                    assert probe is not None and update is not None
+                    assert probe is not None and updates
                     continuation = Continuation(
                         self,
-                        option.layer,
-                        update,
+                        updates,
                         memory_state,
                         brake,
                         axis,
@@ -263,8 +291,7 @@ class Recovery:
 @dataclass(frozen=True)
 class Continuation:
     recovery: Recovery
-    layer: int
-    update: Tensor
+    updates: dict[int, Tensor]
     memory: tuple[Memory, MemoryState] | None
     escape: Escape
     axis: Tensor
@@ -276,13 +303,14 @@ class Continuation:
     ) -> Iterator[None]:
         switches = torch.arange(len(rows), device=rows.device).remainder(2).bool()
         with ExitStack() as stack:
-            stack.enter_context(
-                self.recovery.stream(
-                    decoder.layer(self.layer).block,
-                    history,
-                    self.update.index_select(0, rows),
+            for layer, update in self.updates.items():
+                stack.enter_context(
+                    self.recovery.stream(
+                        decoder.layer(layer).block,
+                        history,
+                        update.index_select(0, rows),
+                    )
                 )
-            )
             if self.memory is not None:
                 source, state = self.memory
                 memory = replace(source, history=history)
