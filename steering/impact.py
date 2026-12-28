@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import ClassVar, Protocol
 
@@ -5,6 +7,7 @@ import torch
 from torch import Tensor
 from torch.nn.functional import cosine_similarity
 
+from steering.counterfactual import Forecast, PairedRollout, Resume
 from steering.recurrence import Recurrence
 
 
@@ -17,6 +20,14 @@ class Intervention:
     step: int
     features: tuple[float, ...]
     applied: bool
+    forecast: Forecast | None = None
+
+
+@dataclass(frozen=True)
+class Preview:
+    rollout: PairedRollout
+    resume: Resume
+    limit: int
 
 
 class ImpactProbe:
@@ -33,7 +44,13 @@ class ImpactProbe:
         "echo_alignment",
     )
 
-    def __init__(self, mask: Tensor, rule: ImpactRule | None = None) -> None:
+    def __init__(
+        self, mask: Tensor, rule: ImpactRule | None = None, horizon: int = 0
+    ) -> None:
+        self.check_horizon(horizon)
+        self.horizon = horizon
+        self.preview: Preview | None = None
+        self.forecasts: dict[int, Forecast] = {}
         if (
             mask.ndim != 2
             or mask.dtype != torch.bool
@@ -48,12 +65,46 @@ class ImpactProbe:
         self.features = torch.zeros(len(mask), len(self.fields), device=mask.device)
         self.anchor: Tensor | None = None
 
+    @staticmethod
+    def check_horizon(width: int) -> None:
+        if type(width) is not int or (width != 0 and not 2 <= width <= 16):
+            raise ValueError("Expected a disabled forecast or 2 to 16 tokens")
+
+    @contextmanager
+    def compare(
+        self, rollout: PairedRollout, resume: Resume, limit: int
+    ) -> Iterator[None]:
+        with rollout.capture():
+            self.preview = Preview(rollout, resume, limit)
+            try:
+                yield
+            finally:
+                self.preview = None
+
+    def improves(
+        self, history: Recurrence, first: Tensor, current: Tensor, proposal: Tensor
+    ) -> Tensor:
+        if self.preview is None:
+            raise ValueError("Missing paired forecast for this intervention")
+        window = min(self.horizon, self.preview.limit - history.step)
+        if window < 2:
+            return torch.zeros_like(first[first])
+        forecasts = self.preview.rollout.predict(
+            history, first, current, proposal, window, self.preview.resume
+        )
+        indices = first.nonzero().flatten().tolist()
+        self.forecasts.update(zip(indices, forecasts, strict=True))
+        return torch.tensor(
+            [f.improves for f in forecasts], dtype=torch.bool, device=first.device
+        )
+
     def begin(self, states: Tensor) -> None:
         if states.ndim != 3 or states.shape[:2] != self.mask.shape:
             raise ValueError("Question mask and prompt activations disagree")
         self.step.zero_()
         self.applied.zero_()
         self.features.zero_()
+        self.forecasts.clear()
         total = states.masked_fill(~self.mask[:, :, None], 0).sum(
             1, dtype=torch.float32
         )
@@ -111,6 +162,8 @@ class ImpactProbe:
                 raise ValueError(
                     "Expected one boolean decision for every new intervention"
                 )
+            if self.horizon:
+                accepted = accepted & self.improves(history, first, current, proposal)
             self.applied[first] = accepted
             self.step[first] = history.step
             self.features[first] = values
@@ -118,11 +171,15 @@ class ImpactProbe:
 
     def records(self) -> list[Intervention]:
         return [
-            Intervention(step, tuple(row) if step else (), allowed)
-            for step, row, allowed in zip(
-                self.step.tolist(),
-                self.features.tolist(),
-                self.applied.tolist(),
-                strict=True,
+            Intervention(
+                step, tuple(row) if step else (), allowed, self.forecasts.get(i)
+            )
+            for i, (step, row, allowed) in enumerate(
+                zip(
+                    self.step.tolist(),
+                    self.features.tolist(),
+                    self.applied.tolist(),
+                    strict=True,
+                )
             )
         ]

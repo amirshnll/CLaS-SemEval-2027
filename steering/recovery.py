@@ -1,14 +1,15 @@
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 from torch import Tensor, nn
 from torch.nn.functional import normalize
 
 from steering.adaptive import Correction, Option
-from steering.decoder import Tokens
-from steering.escape import Escape
+from steering.counterfactual import PairedRollout
+from steering.decoder import Decoder, Tokens
+from steering.escape import Escape, EscapeState
 from steering.exit_control import ExitController
 from steering.impact import ImpactProbe
 from steering.recurrence import Recurrence
@@ -186,6 +187,20 @@ class Recovery:
         gains = torch.ones(len(batch.ids), device=runtime.device)
         if option.method not in {"base", "fixed"}:
             gains = correction.gains(batch, {option.layer})[option.layer]
+        preview = None
+        escape_layer = max(0, decoder.depth - 3)
+        if probe is not None and probe.horizon:
+            if (
+                controller is not None
+                or option.method not in {"fixed", "stream"}
+                or option.layer > escape_layer
+            ):
+                raise ValueError(
+                    "The forecast needs continuous steering before the intervention"
+                )
+            preview = PairedRollout(decoder, escape_layer, batch.mask)
+        update = None
+        memory_state = None
         with ExitStack() as stack:
             stack.enter_context(
                 history.track(decoder.model.get_submodule("model.embed_tokens"))
@@ -210,21 +225,76 @@ class Recovery:
                 memory = Memory(
                     history, correction.difference(layer), self.contrast, self.stable
                 )
-                stack.enter_context(memory.attach(decoder.layer(layer).block))
+                state = stack.enter_context(memory.attach(decoder.layer(layer).block))
+                memory_state = (memory, state)
             if self.escape:
-                layer = max(0, decoder.depth - 3)
+                axis = correction.difference(escape_layer)
                 brake = Escape(self.escape, self.patience, self.min_matches)
-                stack.enter_context(
+                escape_state = stack.enter_context(
                     brake.attach(
-                        decoder.layer(layer).block,
+                        decoder.layer(escape_layer).block,
                         history,
-                        correction.difference(layer),
+                        axis,
                         probe,
                     )
                 )
+                if preview is not None:
+                    assert probe is not None and update is not None
+                    continuation = Continuation(
+                        self,
+                        option.layer,
+                        update,
+                        memory_state,
+                        brake,
+                        axis,
+                        escape_state,
+                    )
+                    stack.enter_context(
+                        probe.compare(preview, continuation.resume, limit)
+                    )
             if controller is not None and controller.ahead is not None:
                 ahead = controller.ahead
                 axis = correction.difference(ahead.layer(decoder))
                 stack.enter_context(ahead.observe(decoder, history, axis))
             tokens = decoder.generate(batch, limit)
         return Generation(tokens, gains, history.events())
+
+
+@dataclass(frozen=True)
+class Continuation:
+    recovery: Recovery
+    layer: int
+    update: Tensor
+    memory: tuple[Memory, MemoryState] | None
+    escape: Escape
+    axis: Tensor
+    state: EscapeState
+
+    @contextmanager
+    def resume(
+        self, decoder: Decoder, history: Recurrence, rows: Tensor
+    ) -> Iterator[None]:
+        switches = torch.arange(len(rows), device=rows.device).remainder(2).bool()
+        with ExitStack() as stack:
+            stack.enter_context(
+                self.recovery.stream(
+                    decoder.layer(self.layer).block,
+                    history,
+                    self.update.index_select(0, rows),
+                )
+            )
+            if self.memory is not None:
+                source, state = self.memory
+                memory = replace(source, history=history)
+                block = decoder.layer(max(0, decoder.depth - 5)).block
+                stack.enter_context(memory.attach(block, state.fork(rows)))
+            stack.enter_context(
+                self.escape.attach(
+                    decoder.layer(max(0, decoder.depth - 3)).block,
+                    history,
+                    self.axis,
+                    state=self.state.fork(rows),
+                    enabled=switches,
+                )
+            )
+            yield

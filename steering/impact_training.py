@@ -25,7 +25,7 @@ class GradedAnswer:
 
 
 class ImpactTraining:
-    minimum: ClassVar[int] = 300
+    minimum: ClassVar[int] = ImpactPlan.forecast_minimum
 
     def __init__(
         self,
@@ -73,7 +73,7 @@ class ImpactTraining:
             )
         self.questions.add(key)
 
-    def fit(self) -> ImpactPlan:
+    def fit(self, horizon: int = 8) -> ImpactPlan:
         if len(self.rows) < self.minimum:
             raise ValueError(
                 f"Expected at least {self.minimum} complete training pairs"
@@ -84,4 +84,5 @@ class ImpactTraining:
             self.recovery,
             tuple(sorted(self.questions)),
             tuple(self.rows),
+            horizon,
         )

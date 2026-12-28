@@ -1,5 +1,6 @@
 import re
 from dataclasses import asdict, dataclass
+from typing import ClassVar
 
 import torch
 
@@ -18,8 +19,18 @@ class ImpactPlan:
     recovery: Recovery
     questions: tuple[str, ...]
     rows: tuple[Observation, ...]
+    horizon: int = 0
+    forecast_minimum: ClassVar[int] = 300
 
     def __post_init__(self) -> None:
+        ImpactProbe.check_horizon(self.horizon)
+        if self.horizon and (
+            len(self.rows) < self.forecast_minimum
+            or self.option.method not in {"stream", "fixed"}
+        ):
+            raise ValueError(
+                "Paired forecasts require continuous steering and 300 observations"
+            )
         if (
             self.identity.model != Model.LLAMA.value
             or self.identity.revision != Model.LLAMA.revision
@@ -51,8 +62,10 @@ class ImpactPlan:
         recovery = record.get("recovery")
         population = record.get("questions")
         samples = record.get("rows")
+        horizon = record.get("horizon", 0)
         if (
             record.get("identity") != asdict(key)
+            or not isinstance(horizon, int)
             or record.get("fields") != list(ImpactProbe.fields)
             or not isinstance(option, dict)
             or not isinstance(recovery, dict)
@@ -66,7 +79,12 @@ class ImpactPlan:
                 for r in samples
             )
             return cls(
-                key, Option(**option), Recovery(**recovery), tuple(population), rows
+                key,
+                Option(**option),
+                Recovery(**recovery),
+                tuple(population),
+                rows,
+                horizon,
             )
         except (KeyError, TypeError) as error:
             raise ValueError("Malformed impact parameters") from error

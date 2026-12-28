@@ -309,6 +309,7 @@ class Campaign:
         probe = None
         cues = None
         rule = None
+        horizon = 0
         if self.routes is not None:
             impact = self.routes.impacts.get((key.source, key.target))
             if impact is not None:
@@ -317,6 +318,7 @@ class Campaign:
                         "Impact estimation requires the calibrated generation settings"
                     )
                 rule = impact.build(self.runtime.device, questions)
+                horizon = impact.horizon
             forecast = self.routes.forecasts.get((key.source, key.target))
             if forecast is not None:
                 if key != forecast.identity or self.method != "v7":
@@ -371,7 +373,7 @@ class Campaign:
                     if rule is not None:
                         if tokens.content is None:
                             raise ValueError("Missing question mask")
-                        gate = ImpactProbe(tokens.content, rule)
+                        gate = ImpactProbe(tokens.content, rule, horizon)
                     run = recovery.generate(
                         correction, tokens, option, self.limit, watch, probe=gate
                     )
