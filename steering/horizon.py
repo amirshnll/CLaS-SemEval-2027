@@ -18,7 +18,7 @@ class Watch:
         if preview.cues is None or not 0 <= gain <= 10:
             raise ValueError("Expected language cues and bounded gain")
         self.preview = preview
-        self.source = preview.cues.source
+        self.cues = preview.cues
         self.gain = gain
         self.last = torch.full_like(history.last, -8)
         self.frames: list[Tensor] = []
@@ -26,8 +26,7 @@ class Watch:
         self.step = 0
 
     def foreign(self, ids: Tensor) -> Tensor:
-        size = len(self.source)
-        return self.source[ids.clamp(0, size - 1)] & (ids >= 0) & (ids < size)
+        return self.cues.marked(self.cues.source, ids)
 
     @staticmethod
     def ready(h: Recurrence) -> Tensor:
@@ -48,6 +47,7 @@ class Watch:
         scope = (start >= 1) & (start <= paths.size(1) - 4) & (support >= 2)
         eligible = (
             self.preview.established(h.tokens[:, -16:])
+            & self.cues.prose(h.tokens, paths, start)
             & self.ready(h)
             & (h.step - self.last > 8)
         )

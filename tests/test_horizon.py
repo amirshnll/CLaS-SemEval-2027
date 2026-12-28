@@ -19,6 +19,45 @@ def cue_table(size: int = 5) -> Preview:
     return Preview(values, 0.4, cues)
 
 
+def test_distinguish_japanese_prose_from_numeric_units_and_inline_translations() -> (
+    None
+):
+    tokens = ["", "時", "ب", "です", "ف", " (", "（", " ", "車"]
+    cues = TokenCues.build(tokens, torch.zeros(len(tokens)), "fa", "ja")
+    history = Recurrence(5, torch.device("cpu"), {0})
+    for _ in range(8):
+        history.observe(torch.tensor([3, 3, 3, 1, 3]))
+    watch = Watch(Preview(cues.history, 0.4, cues), history, 0.0)
+    watch.issue(
+        history,
+        torch.tensor(
+            [
+                [8, 7, 2, 4, 4, 4, 7, 7],
+                [8, 5, 2, 4, 4, 4, 7, 7],
+                [8, 6, 2, 4, 4, 4, 7, 7],
+                [1, 7, 2, 4, 4, 4, 7, 7],
+                [8, 5, 7, 2, 4, 4, 4, 7],
+            ]
+        ),
+    )
+    assert [len(row) for row in watch.readings()] == [1, 0, 0, 0, 0]
+
+
+def test_a_shared_script_pair_does_not_require_japanese_text() -> None:
+    tokens = ["", " habari", " später", " ", " machen", " ("]
+    cues = TokenCues.build(
+        tokens, torch.tensor([0.0, 1.0, -1.0, 0.0, -1.0, 0.0]), "de", "sw"
+    )
+    history = Recurrence(2, torch.device("cpu"), {0})
+    for _ in range(8):
+        history.observe(torch.ones(2, dtype=torch.long))
+    watch = Watch(Preview(cues.history, 0.4, cues), history, 0.0)
+    watch.issue(
+        history, torch.tensor([[1, 3, 2, 4, 3, 3, 1, 1], [1, 5, 2, 4, 3, 3, 1, 1]])
+    )
+    assert [len(row) for row in watch.readings()] == [1, 0]
+
+
 def test_only_warn_about_sustained_future_switches_in_established_responses() -> None:
     h = Recurrence(9, torch.device("cpu"), {0})
     for i in range(8):

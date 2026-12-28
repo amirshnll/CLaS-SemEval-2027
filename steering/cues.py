@@ -11,6 +11,8 @@ class TokenCues:
     history: Tensor
     source: Tensor
     shared: bool
+    kana: Tensor | None = None
+    openers: Tensor | None = None
 
     scripts: ClassVar[dict[str, str]] = {
         "fa": "arabic",
@@ -46,8 +48,15 @@ class TokenCues:
         shared = left is None or right is None or left == right
         context = []
         flags = []
+        kana = []
+        openers = []
         for word, value in zip(tokens, evidence.tolist(), strict=True):
             letters = [c for c in word if c.isalpha()]
+            if target == "ja":
+                kana.append(
+                    any("ぁ" <= c <= "ゖ" or "ァ" <= c <= "ヺ" for c in letters)
+                )
+            openers.append(word.rstrip().endswith(("(", "（")))
             if shared:
                 context.append(value if letters else 0.0)
                 flags.append(
@@ -61,7 +70,24 @@ class TokenCues:
             evidence.new_tensor(context),
             torch.tensor(flags, device=evidence.device, dtype=torch.bool),
             shared,
+            torch.tensor(kana, device=evidence.device, dtype=torch.bool)
+            if kana
+            else None,
+            torch.tensor(openers, device=evidence.device, dtype=torch.bool),
         )
+
+    @staticmethod
+    def marked(table: Tensor, ids: Tensor) -> Tensor:
+        return table[ids.clamp(0, len(table) - 1)] & (ids >= 0) & (ids < len(table))
+
+    def prose(self, prefix: Tensor, paths: Tensor, start: Tensor) -> Tensor:
+        valid = torch.ones_like(start, dtype=torch.bool)
+        if self.kana is not None:
+            valid &= self.marked(self.kana, prefix[:, -32:]).any(1)
+        if self.openers is not None:
+            before = torch.arange(paths.size(1), device=paths.device) < start[:, None]
+            valid &= ~(self.marked(self.openers, paths) & before).any(1)
+        return valid
 
     @classmethod
     def load(
