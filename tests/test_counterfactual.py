@@ -11,10 +11,13 @@ from steering.recurrence import Recurrence
 from tests.models import TestModels
 
 
+@pytest.mark.parametrize("architecture", ["llama", "cohere2"])
 @torch.inference_mode()
-def test_both_futures_match_separate_greedy_runs_with_left_padding() -> None:
+def test_both_futures_match_separate_greedy_runs_with_left_padding(
+    architecture: str,
+) -> None:
     torch.manual_seed(321)
-    decoder = TestModels.decoder("llama", 64)
+    decoder = TestModels.decoder(architecture, 64, sliding=architecture == "cohere2")
     assert decoder.model.generation_config is not None
     decoder.model.generation_config.eos_token_id = None
     ids = torch.tensor([[0, 0, 1, 2], [4, 2, 6, 3], [0, 3, 5, 6]])

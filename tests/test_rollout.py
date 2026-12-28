@@ -45,6 +45,13 @@ def test_preview_matches_greedy_tokens_without_mutating_the_live_cache() -> None
             preview.extend(reference[:, 0], cache, mask, width)
 
 
-def test_preview_only_supports_full_attention_llama() -> None:
-    with pytest.raises(ValueError, match="Llama"):
-        Rollout(TestModels.decoder("cohere2", 32))
+def test_preview_rejects_unsupported_decoders_and_evicted_aya_prefixes() -> None:
+    decoder = TestModels.decoder("cohere2", 32)
+    decoder.model.config.sliding_window = 16
+    preview = Rollout(decoder)
+    preview.check_length(16)
+    with pytest.raises(ValueError, match="window"):
+        preview.check_length(17)
+    decoder.model.config.model_type = "unrecognized"
+    with pytest.raises(ValueError):
+        Rollout(decoder)

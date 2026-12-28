@@ -128,6 +128,7 @@ class PairedRollout:
         branch = history.fork(rows)
         prompt = self.mask.index_select(0, rows)
         mask = torch.cat((prompt, prompt.new_ones((len(rows), history.step))), 1)
+        self.rollout.check_length(mask.size(1) + width - 1)
         cache = self._prefix(rows, mask.size(1))
         states = torch.stack((control[selected], treatment[selected]), 1).flatten(0, 1)
         first = self._next(states[:, None], cache, mask)

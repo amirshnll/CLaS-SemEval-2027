@@ -13,7 +13,9 @@ from steering.decoder import Decoder
 
 class TestModels:
     @staticmethod
-    def decoder(architecture: str, vocabulary: int, width: int = 16) -> Decoder:
+    def decoder(
+        architecture: str, vocabulary: int, width: int = 16, *, sliding: bool = False
+    ) -> Decoder:
         config = cast(Callable[..., PretrainedConfig], AutoConfig.for_model)
         build = cast(
             Callable[[PretrainedConfig], PreTrainedModel],
@@ -30,5 +32,12 @@ class TestModels:
             "eos_token_id": vocabulary - 1,
         }
         if architecture == "cohere2":
-            params.update(head_dim=8, layer_types=["full_attention", "full_attention"])
+            params.update(
+                head_dim=8,
+                layer_types=[
+                    "sliding_attention" if sliding else "full_attention",
+                    "full_attention",
+                ],
+                sliding_window=32 if sliding else 4096,
+            )
         return Decoder(build(config(architecture, **params)), 0)
