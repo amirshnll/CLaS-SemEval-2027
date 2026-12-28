@@ -44,3 +44,35 @@ def test_shared_script_needs_sustained_source_evidence() -> None:
     result = audit.measure([1] * 9 + [2] * 4, [9], [])
     assert result.onsets == (10,)
     assert result.leads == (1,)
+
+
+def test_nearby_switches_are_only_correct_at_the_forecast_token() -> None:
+    audit = evaluator()
+    ids = [1] * 10 + [2] * 8
+    expected = audit.exact(ids, [{"step": 8, "lead": 3, "gain": 0.0}], [])
+    assert expected.onsets == (11,)
+    assert expected.warnings == (8,) and expected.leads == (3,)
+    assert not expected.false_alarms and not expected.missed
+    early = audit.exact(ids, [{"step": 8, "lead": 2, "gain": 0.0}], [])
+    assert early.false_alarms == (8,)
+    assert early.missed == (11,) and not early.leads
+    ended = audit.exact([1] * 9 + [0] + ids, [{"step": 8, "lead": 3, "gain": 0.0}], [0])
+    assert not ended.onsets and ended.false_alarms == (8,)
+
+
+def test_forecast_validation_rejects_modified_streams_and_duplicate_or_invalid_warnings() -> (
+    None
+):
+    audit = evaluator()
+    ids = [1] * 10 + [2] * 8
+    warning = {"step": 8.0, "lead": 3.0, "gain": 0.0}
+    for row in [
+        [warning, warning],
+        [warning | {"gain": 5.0}],
+        [warning | {"lead": 1.0}],
+        [warning | {"lead": 2.5}],
+        [warning | {"step": 19.0}],
+    ]:
+        with pytest.raises(ValueError):
+            audit.exact(ids, row, [])
+    assert audit.exact(ids, [], []).missed == (11,)
