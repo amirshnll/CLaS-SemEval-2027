@@ -68,8 +68,12 @@ class FluentRecovery(Recovery):
     def scale(
         self, history: Recurrence, controller: ExitController | None = None
     ) -> Tensor:
-        progress = min(1.0, max(0.0, (history.step - 20) / 44))
-        return super().scale(history, controller) * (1.0 - 0.8 * progress)
+        base = super().scale(history, controller)
+        if history.step <= 20:
+            return base
+        recent = torch.stack(history.matches[-96:]).count_nonzero(0)
+        pressure: Tensor = ((recent - 2) / 6).clamp(0, 1)
+        return torch.lerp(base, base * 0.2, pressure)
 
 
 @dataclass(frozen=True)

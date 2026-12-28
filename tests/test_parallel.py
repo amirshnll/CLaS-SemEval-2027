@@ -23,21 +23,21 @@ def test_fluency_schedule_preserves_initial_steering_and_the_recovery_interval()
     policy = FluentRecovery()
     history = policy.history(2, torch.device("cpu"), set())
     assert history.early
-    for step in (0, 8, 18, 20):
-        history.step = step
+    for step in range(1, 81):
+        history.observe(torch.tensor([step, step]))
         assert torch.equal(policy.scale(history), original.scale(history))
-    for step, factor in ((42, 0.6), (64, 0.2), (512, 0.2)):
-        history.step = step
-        history.last[0] = step
-        assert policy.scale(history).tolist() == pytest.approx([0.0, 0.35 * factor])
-        history.last[0] -= 12
-        assert policy.scale(history).tolist() == pytest.approx(
-            [0.175 * factor, 0.35 * factor]
-        )
+    for i in range(20):
+        history.observe(torch.tensor([9, 81 + i]))
+    assert policy.scale(history).tolist() == pytest.approx([0.0, 0.35])
+    for i in range(1, 101):
+        history.observe(torch.tensor([100 + i, 100 + i]))
+        if i == 12:
+            assert policy.scale(history).tolist() == pytest.approx([0.035, 0.35])
         rows = torch.tensor([1, 0, 1])
         assert torch.equal(
             policy.scale(history.fork(rows)), policy.scale(history)[rows]
         )
+    assert torch.equal(policy.scale(history), original.scale(history))
 
 
 def test_legacy_recovery_is_available_and_aya_remains_unchanged() -> None:

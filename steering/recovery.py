@@ -39,7 +39,7 @@ class Memory:
     stable: bool = False
     short_cycles: bool = False
 
-    def correction(self, component: Tensor) -> Tensor:
+    def correction(self, component: Tensor, current: Tensor) -> Tensor:
         history = self.history
         if not self.short_cycles or history.step < 7:
             return self.contrast * component
@@ -48,7 +48,10 @@ class Memory:
         persistent = repeated & history.lag.eq(history.matches[-3])
         pressure = (repeated.float() + persistent.float()) * 0.5
         scale = self.contrast + (1.0 - self.contrast) * pressure
-        return scale[:, None] * component
+        energy = component.square().sum(1).clamp_min(1e-8)
+        shared = ((component * current).sum(1) / energy).clamp(0, 1)
+        weight = torch.where(short, scale, self.contrast * shared)
+        return weight[:, None] * component
 
     @contextmanager
     def attach(
@@ -79,6 +82,7 @@ class Memory:
             buffer[history.step % capacity].copy_(x)
             deviation = past - average
             component = Escape.perpendicular(deviation, direction)
+            correction = self.correction(component, x - average)
             if self.stable:
                 clear = (history.step - history.last > history.span) & history.active
                 counts.add_(clear.float())
@@ -88,7 +92,7 @@ class Memory:
                 )
             else:
                 average.lerp_(x, 1 / min(64, history.step))
-            adjusted = x - self.correction(component)
+            adjusted = x - correction
             return torch.where(
                 (history.lag > 0)[:, None, None],
                 adjusted[:, None].to(output.dtype),

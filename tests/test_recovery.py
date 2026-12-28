@@ -12,6 +12,23 @@ from steering.recurrence import Recurrence
 from tests.models import TestModels
 
 
+def test_long_phrase_correction_cannot_invert_a_weak_or_unrelated_feature() -> None:
+    history = Recurrence(3, torch.device("cpu"), set(), early=True)
+    memory = Memory(
+        history, torch.tensor([1.0, 0.0, 0.0]), 0.8, stable=True, short_cycles=True
+    )
+    for i in range(32):
+        history.observe(torch.tensor([i % 16] * 3))
+    assert history.lag.tolist() == [16, 16, 16]
+    component = torch.tensor([[0.0, 10.0, 0.0]] * 3)
+    current = torch.tensor([[4.0, 1.0, 0.0], [3.0, -2.0, 1.0], [2.0, 0.0, 3.0]])
+    correction = memory.correction(component, current)
+    assert 0 < correction[0, 1] < 1
+    assert not correction[1:].any()
+    assert not correction[:, 0].any()
+    assert torch.isfinite(memory.correction(torch.zeros_like(component), current)).all()
+
+
 def test_short_cycles_get_early_contrast_without_rewriting_natural_repetitions() -> (
     None
 ):
