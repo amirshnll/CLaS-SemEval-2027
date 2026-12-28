@@ -37,7 +37,13 @@ class SemanticMemory:
     span: ClassVar[int] = 24
 
     def __init__(
-        self, runtime: Runtime, encoder: Encoder, batch: int, threshold: float = 0.955
+        self,
+        runtime: Runtime,
+        encoder: Encoder,
+        batch: int,
+        threshold: float = 0.955,
+        *,
+        corroborate: bool = False,
     ) -> None:
         if batch < 1 or not 0 < threshold <= 1:
             raise ValueError("Invalid semantic memory settings")
@@ -45,6 +51,7 @@ class SemanticMemory:
         self.encoder = encoder
         self.batch = batch
         self.threshold = threshold
+        self.corroborate = corroborate
         self.reset()
 
     def reset(self) -> None:
@@ -76,10 +83,17 @@ class SemanticMemory:
             eligible = [item for item in previous if current.comparable(item)]
             if not eligible:
                 continue
-            similarity, index = (
-                torch.stack([item.vector for item in eligible]) @ vector
-            ).max(0)
-            if similarity >= self.threshold:
+            scores = torch.stack([item.vector for item in eligible]) @ vector
+            similarity, index = scores.max(0)
+            confirmed = False
+            if self.corroborate and len(eligible) >= 2:
+                supported = {
+                    item.words
+                    for item, score in zip(eligible, scores.tolist(), strict=True)
+                    if score >= self.threshold - 0.015
+                }
+                confirmed = len(supported) >= 2
+            if similarity >= self.threshold or confirmed:
                 lag = current.step - eligible[int(index)].step
                 lags[i] = lag
                 self.events[i].append(

@@ -23,9 +23,9 @@ class Comparison:
     treatment: Reading
     lost_numbers: bool
 
-    def allows(self, forecast: Forecast, target: str, *, semantic: bool) -> bool:
+    def protected(self, forecast: Forecast, target: str) -> bool:
         a, b = forecast.control, forecast.treatment
-        if (
+        return not (
             self.lost_numbers
             or self.treatment.language != target
             or self.treatment.meaning < self.control.meaning - 0.01
@@ -35,7 +35,11 @@ class Comparison:
             )
             or len(b.tokens) < len(a.tokens)
             or (b.ended and not a.ended)
-        ):
+        )
+
+    def allows(self, forecast: Forecast, target: str, *, semantic: bool) -> bool:
+        a, b = forecast.control, forecast.treatment
+        if not self.protected(forecast, target):
             return False
         if semantic:
             return (
