@@ -8,6 +8,7 @@ from torch.nn.functional import normalize
 
 from steering.adaptive import Correction, Option
 from steering.decoder import Tokens
+from steering.exit_control import ExitController
 from steering.recurrence import Recurrence
 
 
@@ -86,22 +87,35 @@ class Recovery:
         ):
             raise ValueError("Invalid recovery settings")
 
-    def scale(self, history: Recurrence) -> Tensor:
+    def availability(self, history: Recurrence) -> Tensor:
+        if self.release == 0:
+            return torch.ones_like(history.last, dtype=torch.float32)
+        recovery = ((history.step - history.last) / self.release).clamp(0, 1)
+        return torch.where(history.last > 0, recovery, 1.0)
+
+    def scale(
+        self, history: Recurrence, controller: ExitController | None = None
+    ) -> Tensor:
         fraction = min(1.0, max(0.0, (history.step - 8) / 16))
         level = 1.0 - fraction * (1.0 - self.sustain)
-        if self.release == 0:
-            return torch.full_like(history.last, level, dtype=torch.float32)
-        recovery = ((history.step - history.last) / self.release).clamp(0, 1)
-        return torch.where(history.last > 0, recovery, 1.0) * level
+        available = self.availability(history)
+        baseline = available * level
+        if controller is None:
+            return baseline
+        return controller.adjust(history, baseline, available)
 
     @contextmanager
     def stream(
-        self, block: nn.Module, history: Recurrence, update: Tensor
+        self,
+        block: nn.Module,
+        history: Recurrence,
+        update: Tensor,
+        controller: ExitController | None = None,
     ) -> Iterator[None]:
         def edit(
             module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
         ) -> Tensor:
-            change = self.scale(history)[:, None] * update
+            change = self.scale(history, controller)[:, None] * update
             return output + change[:, None].to(output.dtype)
 
         with block.register_forward_hook(edit):
@@ -109,8 +123,15 @@ class Recovery:
 
     @torch.inference_mode()
     def generate(
-        self, correction: Correction, batch: Tokens, option: Option, limit: int
+        self,
+        correction: Correction,
+        batch: Tokens,
+        option: Option,
+        limit: int,
+        controller: ExitController | None = None,
     ) -> Generation:
+        if controller is not None and option.method not in {"fixed", "stream"}:
+            raise ValueError("Exit control requires continuous steering")
         runtime = correction.runtime
         decoder = runtime.decoder
         config = decoder.model.generation_config
@@ -133,7 +154,9 @@ class Recovery:
                     * option.strength
                 )
                 stack.enter_context(
-                    self.stream(decoder.layer(option.layer).block, history, update)
+                    self.stream(
+                        decoder.layer(option.layer).block, history, update, controller
+                    )
                 )
             else:
                 if self.sustain != 1.0:

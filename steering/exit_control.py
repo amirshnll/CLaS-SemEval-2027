@@ -1,0 +1,74 @@
+from dataclasses import dataclass
+
+import torch
+from torch import Tensor
+
+from steering.departure import ExitModel, Windows
+from steering.recurrence import Recurrence
+
+
+@dataclass(frozen=True)
+class ExitPolicy:
+    floor: float = 1.0
+    low: float = 0.05
+    high: float = 0.45
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.floor <= 1 or not 0 < self.low < self.high <= 1:
+            raise ValueError("Invalid exit policy")
+
+
+class ExitController:
+    def __init__(self, model: ExitModel, policy: ExitPolicy) -> None:
+        self.model = model
+        self.policy = policy
+        self.samples: list[Tensor] = []
+        self.level: Tensor | None = None
+        self.batch = 0
+
+    def adjust(self, history: Recurrence, baseline: Tensor, release: Tensor) -> Tensor:
+        step = history.step
+        if not step:
+            self.samples.clear()
+            self.batch = len(history.tokens)
+            self.level = None
+        observe = step > 0 and step % Windows.stride == 0
+        if observe:
+            risk = self.model.risk(history.tokens)
+            ids = history.tokens[:, -Windows.stride :]
+            known = self.model.table[ids].ne(0).any(2).any(1)
+            p = self.policy
+            boost = ((risk - p.low) / (p.high - p.low)).clamp(0, 1)
+            cut = (risk < p.low) & (step >= 24)
+            self.level = torch.where(known, torch.where(cut, p.floor - 1, boost), 0.0)
+        if self.level is None:
+            return baseline * history.active
+        recent = (history.last > 0) & (step - history.last < Windows.stride)
+        level = torch.where(recent, self.level.clamp_max(0), self.level)
+        scale = torch.where(
+            level > 0, baseline + level * (release - baseline), baseline * (1 + level)
+        )
+        scale = scale * history.active
+        if observe:
+            self.samples.append(
+                torch.stack([risk, baseline, scale, recent, history.active], 1)
+            )
+        return scale
+
+    def readings(self) -> list[list[dict[str, float]]]:
+        if not self.samples:
+            return [[] for _ in range(self.batch)]
+        return [
+            [
+                {
+                    "step": i * Windows.stride,
+                    "risk": risk,
+                    "baseline": base,
+                    "scale": scale,
+                    "loop": bool(loop),
+                }
+                for i, (risk, base, scale, loop, active) in enumerate(row, 1)
+                if active
+            ]
+            for row in torch.stack(self.samples, 1).tolist()
+        ]
