@@ -28,6 +28,12 @@ class Preview:
             (ids >= 0) & (ids < size), self.evidence[ids.clamp(0, size - 1)], 0.0
         )
 
+    def established(self, ids: Tensor) -> Tensor:
+        values = self.lookup(ids)
+        established = (values > 0.35).sum(1) >= 2
+        clean = (values[:, -3:] >= -0.5).all(1)
+        return established & clean & (values.sum(1) > 0.75)
+
     def risk(self, prefix: Tensor, scores: Tensor) -> Tensor:
         if (
             prefix.ndim != 2
@@ -39,10 +45,7 @@ class Preview:
         ):
             raise ValueError("Expected aligned histories and vocabulary scores")
         ids = prefix[:, -16:]
-        values = self.lookup(ids)
-        established = (values > 0.35).sum(1) >= 2
-        clean = (values[:, -3:] >= -0.5).all(1)
-        target = established & clean & (values.sum(1) > 0.75)
+        target = self.established(ids)
         top, indices = scores.topk(min(16, scores.size(1)), dim=1)
         if self.cues is not None:
             return torch.where(target, self.cues.support(ids, indices, top), 0.0)
