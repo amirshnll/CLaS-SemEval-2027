@@ -232,14 +232,19 @@ class Study:
         self.intervene(data.screen, anchors, None, root)
         states = torch.cat([s.states for s in samples])
         effects = torch.cat([s.effects for s in samples])
+        questions = torch.cat([s.groups for s in samples])
         self.save(
             root / "effects.json",
-            {"states": states.tolist(), "effects": effects.tolist()},
+            {
+                "states": states.tolist(),
+                "effects": effects.tolist(),
+                "questions": questions.tolist(),
+            },
         )
         if len(states) < 28:
             raise ValueError("Too few active decisions to fit feedback")
         with Monitor(root).stage("fit"):
-            learned = EffectModel.fit(ComparisonSet(states, effects))
+            learned = EffectModel.fit(ComparisonSet(states, effects, questions))
             self.save(root / "parameters.json", learned.export())
         policy = Feedback(
             EffectModel.read(learned.export(), self.branches.runtime.device)

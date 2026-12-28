@@ -81,3 +81,46 @@ def test_feedback_explains_each_blocked_action_without_changing_the_policy() -> 
     uncertain.error.fill_(0.7)
     assert uncertain.predict(data.states[:1]).reasons() == [("uncertain", "uncertain")]
     assert uncertain.multipliers(data.states[:1]).item() == 1.0
+
+
+def test_uncertainty_tracks_the_mean_gain_across_independent_questions() -> None:
+    states = torch.zeros(84, 5)
+    responses = torch.zeros(84, 2, 3)
+    ids = torch.arange(28).repeat(3)
+    rewards = torch.tensor([0.45, -0.15] * 14)
+    responses[:, 0, 0] = rewards[ids]
+    fitted = EffectModel.fit(ComparisonSet(states, responses, ids))
+    expected = 1.65 * rewards.std().item() / 28**0.5
+    predicted = fitted.predict(states[:1])
+    assert predicted.error[0, 0].item() == pytest.approx(expected, abs=1e-5)
+    assert predicted.choose().tolist() == [0.5]
+    independent = EffectModel.fit(ComparisonSet(states, responses))
+    assert independent.predict(states[:1]).error[0, 0] < predicted.error[0, 0]
+    copy = EffectModel.read(fitted.export(), torch.device("cpu"))
+    assert torch.allclose(copy.predict(states[:1]).error, predicted.error)
+
+
+def test_sparse_states_get_wider_bounds_and_legacy_models_still_load() -> None:
+    states = torch.zeros(40, 5)
+    states[34:, 1] = 1
+    responses = torch.zeros(40, 2, 3)
+    responses[:, 0, 0] = torch.tensor([0.45, -0.15] * 20)
+    model = EffectModel.fit(ComparisonSet(states, responses))
+    forecast = model.predict(states[[0, -1]])
+    assert forecast.error[0, 0] < forecast.error[1, 0]
+    assert forecast.choose().tolist() == [0.5, 1.0]
+    legacy = model.export() | {"error": [0.3, 0.3]}
+    restored = EffectModel.read(legacy, torch.device("cpu"))
+    assert restored.multipliers(states[:1]).tolist() == [1.0]
+
+
+def test_effect_fit_rejects_too_few_distinct_or_invalid_question_ids() -> None:
+    s = sample()
+    for groups in (
+        torch.arange(40) % 27,
+        torch.arange(39),
+        torch.arange(40).float(),
+        torch.arange(40) - 1,
+    ):
+        with pytest.raises(ValueError):
+            EffectModel.fit(ComparisonSet(s.states, s.effects, groups))

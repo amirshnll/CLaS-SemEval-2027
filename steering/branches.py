@@ -13,6 +13,19 @@ from steering.pulses import Frame, Intervention, LanguageSpace, Schedule
 class ComparisonSet:
     states: Tensor
     effects: Tensor
+    questions: Tensor | None = None
+
+    @property
+    def groups(self) -> Tensor:
+        if self.questions is None:
+            return torch.arange(len(self.states), device=self.states.device)
+        if (
+            self.questions.shape != (len(self.states),)
+            or self.questions.dtype != torch.long
+            or (self.questions < 0).any()
+        ):
+            raise ValueError("Invalid question identifiers")
+        return self.questions.to(self.states.device)
 
     @classmethod
     def matched(
@@ -32,7 +45,11 @@ class ComparisonSet:
         ):
             raise ValueError("States diverged before treatment")
         scores = outcomes.reshape(-1, 3, 3)[active]
-        return cls(groups[:, 0], scores[:, 1:] - scores[:, :1])
+        return cls(
+            groups[:, 0],
+            scores[:, 1:] - scores[:, :1],
+            torch.tensor(active, dtype=torch.long, device=features.device),
+        )
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from math import sqrt
 from typing import ClassVar
 
 import torch
@@ -65,13 +66,20 @@ class EffectModel:
     fields: ClassVar[tuple[str, ...]] = ("center", "scale", "weights", "error")
 
     def __post_init__(self) -> None:
+        legacy = self.error.shape == (2,)
         if (
             self.center.shape != (5,)
             or self.scale.shape != (5,)
             or self.weights.shape != (6, 6)
-            or self.error.shape != (2,)
+            or not legacy
+            and (
+                self.error.ndim != 3
+                or self.error.shape[1:] != (6, 2)
+                or len(self.error) < 28
+            )
             or self.scale.min() <= 0
-            or self.error.min() < 0
+            or legacy
+            and self.error.min() < 0
             or not all(
                 torch.isfinite(x).all()
                 for x in (self.center, self.scale, self.weights, self.error)
@@ -82,6 +90,27 @@ class EffectModel:
     @staticmethod
     def design(z: Tensor) -> Tensor:
         return torch.cat((z, torch.ones_like(z[:, :1])), 1)
+
+    @classmethod
+    def jackknife(
+        cls, x: Tensor, gains: Tensor, groups: Tensor, center: Tensor, scale: Tensor
+    ) -> Tensor:
+        identifiers: list[int] = sorted(set(groups.tolist()))
+        if len(identifiers) < 28:
+            raise ValueError("Expected at least 28 independent questions")
+        estimates = []
+        for question in identifiers:
+            keep = groups != question
+            subset = x[keep]
+            location = subset.mean(0)
+            spread = subset.std(0).clamp_min(1e-4)
+            design = cls.design((subset - location) / spread)
+            estimate = Policy._regress(design, gains[keep])
+            slope = estimate[:-1] / spread[:, None]
+            intercept = estimate[-1] + (center - location) @ slope
+            estimates.append(torch.cat((slope * scale[:, None], intercept[None])))
+        fits = torch.stack(estimates)
+        return (fits - fits.mean(0)) * sqrt((len(fits) - 1) / len(fits))
 
     @classmethod
     def fit(cls, samples: ComparisonSet) -> "EffectModel":
@@ -99,14 +128,17 @@ class EffectModel:
         scale = x.std(0).clamp_min(1e-4)
         design = cls.design((x - center) / scale)
         weights = Policy._regress(design, y.flatten(1))
-        residual = (design @ weights).reshape_as(y) - y
-        error = residual[:, :, 0].square().mean(0).sqrt()
+        error = cls.jackknife(x, y[:, :, 0], samples.groups, center, scale)
         return cls(center, scale, weights, error)
 
     def predict(self, states: Tensor) -> Forecast:
         z = (states.float() - self.center) / self.scale
-        effects = (self.design(z) @ self.weights).reshape(-1, 2, 3)
-        return Forecast(effects, self.error, z.abs().amax(1, keepdim=True) <= 3)
+        design = self.design(z)
+        effects = (design @ self.weights).reshape(-1, 2, 3)
+        penalty = self.error
+        if self.error.ndim == 3:
+            penalty = 1.65 * (design @ self.error).norm(dim=0)
+        return Forecast(effects, penalty, z.abs().amax(1, keepdim=True) <= 3)
 
     def multipliers(self, states: Tensor) -> Tensor:
         return self.predict(states).choose()

@@ -124,6 +124,8 @@ def test_window_experiment_preserves_pairing_across_batches_and_skips_ended_prom
     study = Study(branches, evaluator, 2)
     result = study.intervene(["a", "b", "c", "d"], Mock(), 16, tmp_path)
     assert result.states.shape == (2, 5)
+    assert result.questions is not None
+    assert result.questions.tolist() == [0, 2]
     assert branches.generate.call_args_list[1].args[0] == ["c", "c", "c", "d", "d", "d"]
     rows = json.loads((tmp_path / "pulse_16" / "samples.json").read_text())
     assert len(rows) == 12
