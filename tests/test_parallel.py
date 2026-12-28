@@ -13,6 +13,48 @@ from tests.models import TestModels
 from tests.test_portfolio import routes
 
 
+def test_fluency_schedule_preserves_initial_steering_and_the_recovery_interval() -> (
+    None
+):
+    from steering.parallel import FluentRecovery
+    from steering.recovery import Recovery
+
+    original = Recovery(0.35, 0.8, 24, True, 0.7, 0, 16)
+    policy = FluentRecovery()
+    history = policy.history(2, torch.device("cpu"), set())
+    assert history.early
+    for step in (0, 8, 18, 20):
+        history.step = step
+        assert torch.equal(policy.scale(history), original.scale(history))
+    for step, factor in ((42, 0.6), (64, 0.2), (512, 0.2)):
+        history.step = step
+        history.last[0] = step
+        assert policy.scale(history).tolist() == pytest.approx([0.0, 0.35 * factor])
+        history.last[0] -= 12
+        assert policy.scale(history).tolist() == pytest.approx(
+            [0.175 * factor, 0.35 * factor]
+        )
+        rows = torch.tensor([1, 0, 1])
+        assert torch.equal(
+            policy.scale(history.fork(rows)), policy.scale(history)[rows]
+        )
+
+
+def test_legacy_recovery_is_available_and_aya_remains_unchanged() -> None:
+    from steering.parallel import FluentRecovery
+    from steering.recovery import Recovery
+
+    assert Parallel.policy(Model.LLAMA, True) == FluentRecovery()
+    assert Parallel.policy(Model.LLAMA, False) == Recovery(
+        0.35, 0.8, 24, True, 0.7, 0, 16
+    )
+    assert (
+        Parallel.policy(Model.AYA, True)
+        == Parallel.policy(Model.AYA, False)
+        == Recovery(0.55, 0.8, 24, True, 0.7, 0, 16)
+    )
+
+
 def test_workload_preserves_order_for_different_question_counts(tmp_path: Path) -> None:
     (tmp_path / "fr.txt").write_text("a\nb\nc\n")
     (tmp_path / "de.txt").write_text("x\ny\n")

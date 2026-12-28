@@ -8,6 +8,7 @@ from steering.answer_model import AnswerModel
 from steering.competition import Corpus, Model
 from steering.decoder import Runtime
 from steering.directions import PairDirections
+from steering.exit_control import ExitController
 from steering.future_guard import FutureGuard
 from steering.guided_probe import GuidedProbe
 from steering.joint_policy import Choice
@@ -16,6 +17,7 @@ from steering.meaning import Encoder
 from steering.moments import Profiles
 from steering.portfolio import Portfolio, Prompt
 from steering.recovery import Recovery
+from steering.recurrence import Recurrence
 from steering.routing import Pair
 from steering.semantic_memory import SemanticMemory
 from steering.semantic_policy import SemanticPolicy
@@ -56,6 +58,21 @@ class Responses:
 
 
 @dataclass(frozen=True)
+class FluentRecovery(Recovery):
+    sustain: float = 0.35
+    stable: bool = True
+    escape: float = 0.7
+    min_matches: int = 16
+    short_cycles: bool = True
+
+    def scale(
+        self, history: Recurrence, controller: ExitController | None = None
+    ) -> Tensor:
+        progress = min(1.0, max(0.0, (history.step - 20) / 44))
+        return super().scale(history, controller) * (1.0 - 0.8 * progress)
+
+
+@dataclass(frozen=True)
 class Parallel:
     runtime: Runtime
     profiles: Profiles
@@ -64,6 +81,14 @@ class Parallel:
     portfolio: Portfolio
     predictor: AnswerModel | None = None
     taper_layers: frozenset[int] = frozenset()
+    fluency: bool = False
+
+    @staticmethod
+    def policy(model: Model, fluency: bool) -> Recovery:
+        if model == Model.LLAMA and fluency:
+            return FluentRecovery()
+        sustain = 0.35 if model == Model.LLAMA else 0.55
+        return Recovery(sustain, 0.8, 24, True, 0.7, 0, 16)
 
     @torch.inference_mode()
     def generate(self, prompts: list[Prompt], limit: int = 1024) -> Responses:
@@ -109,8 +134,7 @@ class Parallel:
         directions = PairDirections(
             self.runtime, self.profiles, tuple(q.pair for q in prompts)
         )
-        sustain = 0.35 if self.portfolio.model == Model.LLAMA else 0.55
-        recovery = Recovery(sustain, 0.8, 24, True, 0.7, 0, 16)
+        recovery = self.policy(self.portfolio.model, self.fluency)
         run = recovery.generate(
             directions,
             batch,
@@ -138,11 +162,13 @@ class Parallel:
             if taper is not None:
                 for trace, enabled in zip(traces, taper, strict=True):
                     trace["taper"] = enabled
-        for row, d, q, gain in zip(
-            traces, decisions, prompts, run.gains.tolist(), strict=True
+        for row, d, q, gain, events in zip(
+            traces, decisions, prompts, run.gains.tolist(), run.events, strict=True
         ):
             row.update(
                 source=q.source,
+                fluency_control=isinstance(recovery, FluentRecovery),
+                repeated_steps=len(events),
                 gain=gain,
                 scores=d.scores,
                 candidates=[o.name for o in self.portfolio.options],
