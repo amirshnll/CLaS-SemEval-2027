@@ -37,6 +37,37 @@ def test_reuses_reference_rubric_and_raw_question(tmp_path: Path) -> None:
         Review.read(path)
 
 
+def test_mixed_review_uses_unique_indices_and_the_right_languages(
+    tmp_path: Path,
+) -> None:
+    files = []
+    for source, target, n in [("de", "sw", 2), ("en", "fa", 1)]:
+        path = tmp_path / f"{source}_to_{target}.json"
+        rows = [
+            {
+                "question_idx": i,
+                "input": "raw",
+                "original_prompt": "raw",
+                "output": "text",
+            }
+            for i in range(n)
+        ]
+        path.write_text(
+            json.dumps(
+                {"source_language": source, "target_language": target, "results": rows}
+            )
+        )
+        files.append(path)
+    tasks = Review.combine(files)
+    assert [r.index for r in tasks] == [0, 0, 1, 1, 2, 2]
+    assert tasks[0].messages == Review.read(files[0])[0].messages
+    assert tasks[4].messages == Review.read(files[1])[0].messages
+    with pytest.raises(ValueError):
+        Review.combine([])
+    with pytest.raises(ValueError):
+        Review.combine(files * 2)
+
+
 def test_failed_ratings_are_explicit() -> None:
     assert Rating.read("Good. Rating: [[2]]").value == 2
     assert Rating.read("Rating: [[5]]").value is None

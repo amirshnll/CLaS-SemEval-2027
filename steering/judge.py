@@ -1,7 +1,7 @@
 import argparse
 import json
 from collections.abc import Iterator, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import ClassVar
 
@@ -18,6 +18,18 @@ class Review:
     index: int
     metric: str
     messages: list[dict[str, str]]
+
+    @classmethod
+    def combine(cls, paths: Sequence[Path]) -> list["Review"]:
+        if not paths or len(paths) != len(set(paths)):
+            raise ValueError("Expected distinct answer files")
+        tasks: list[Review] = []
+        offset = 0
+        for path in paths:
+            items = cls.read(path)
+            tasks.extend(replace(item, index=offset + item.index) for item in items)
+            offset += items[-1].index + 1
+        return tasks
 
     @classmethod
     def read(cls, path: Path) -> list["Review"]:
@@ -86,8 +98,8 @@ class Judge:
     repository: ClassVar[str] = "Qwen/Qwen3-8B"
     revision: ClassVar[str] = "b968826d9c46dd6066d109eabc6255188de91218"
 
-    def run(self, path: Path, out: Path) -> None:
-        jobs = Review.read(path)
+    def run(self, path: Path | Sequence[Path], out: Path) -> None:
+        jobs = Review.read(path) if isinstance(path, Path) else Review.combine(path)
         tokenizer = self.runtime.tokenizer
         prompts = [
             str(
@@ -126,7 +138,12 @@ class Judge:
                     file.write(json.dumps(record, ensure_ascii=False) + "\n")
                 file.flush()
                 count += len(group)
-                print(path, count, len(jobs), flush=True)
+                print(
+                    path if isinstance(path, Path) else out,
+                    count,
+                    len(jobs),
+                    flush=True,
+                )
 
 
 def main() -> None:
