@@ -12,10 +12,13 @@ from steering.recurrence import Recurrence
 @dataclass(frozen=True)
 class Escape:
     fraction: float
+    patience: int = 0
 
     def __post_init__(self) -> None:
         if not 0 < self.fraction <= 1:
             raise ValueError("Invalid escape fraction")
+        if type(self.patience) is not int or (self.patience and self.patience < 12):
+            raise ValueError("Expected a complete repetition window")
 
     def adjust(self, states: Tensor, echoes: Tensor, axis: Tensor) -> Tensor:
         direction = normalize(axis.float(), dim=0)
@@ -32,23 +35,38 @@ class Escape:
         self, block: nn.Module, history: Recurrence, axis: Tensor
     ) -> Iterator[None]:
         rows = torch.arange(len(history.active), device=axis.device)
-        buffer = axis.new_zeros((history.horizon, len(rows), len(axis)))
+        capacity = max(history.horizon, history.span + 1)
+        buffer = axis.new_zeros((capacity, len(rows), len(axis)))
         streak = torch.zeros_like(history.last)
+        anchor = buffer[0].float().clone()
+        count = torch.ones_like(streak)
 
         def edit(
             module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
         ) -> Tensor:
             if not history.step:
+                if self.patience:
+                    anchor.copy_(output[:, -1])
                 return output
             if output.shape != (len(rows), 1, len(axis)):
                 raise ValueError("Expected one cached state per response")
             x = output[:, 0]
             lag = history.lag
-            past = buffer[(history.step - lag) % history.horizon, rows]
-            buffer[history.step % history.horizon].copy_(x)
+            past = buffer[(history.step - lag) % capacity, rows]
+            if self.patience and history.step > history.span:
+                clean = history.active & (history.step - history.last > history.span)
+                count.add_(clean)
+                delayed = buffer[(history.step - history.span) % capacity]
+                anchor.lerp_(delayed.float(), (clean / count)[:, None])
+            buffer[history.step % capacity].copy_(x)
             streak.add_(1).masked_fill_((lag == 0) | ~history.active, 0)
-            adjusted = self.adjust(x, past, axis)
-            return torch.where((streak >= 6)[:, None, None], adjusted[:, None], output)
+            if self.patience:
+                delta = self.adjust(x.float() - anchor, past.float() - anchor, axis)
+                adjusted = (anchor + delta).to(output.dtype)
+            else:
+                adjusted = self.adjust(x, past, axis)
+            ready = streak >= (self.patience or 6)
+            return torch.where(ready[:, None, None], adjusted[:, None], output)
 
         with block.register_forward_hook(edit):
             yield

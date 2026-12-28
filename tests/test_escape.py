@@ -50,3 +50,54 @@ def test_escape_setting_is_optional_and_bounded() -> None:
     for level in (-0.01, 1.1, float("nan"), True):
         with pytest.raises(ValueError):
             Recovery(escape=level)
+
+
+def test_contextual_escape_preserves_clean_features_and_short_repetitions() -> None:
+    history = Recurrence(2, torch.device("cpu"), {0})
+    block = torch.nn.Identity()
+    axis = torch.tensor([1.0, 0.0, 0.0])
+    anchor = torch.tensor([[[7.0, 0.0, 3.0]], [[4.0, 1.0, 5.0]]])
+    repeated = anchor + torch.tensor([[[0.0, 6.0, 0.0]], [[0.0, 9.0, 0.0]]])
+    with Escape(0.5, patience=24).attach(block, history, axis):
+        block(anchor)
+        for i in range(1, 33):
+            history.observe(torch.tensor([i, i]))
+            block(anchor)
+        for i in range(1, 37):
+            history.observe(torch.tensor([42, i + 100]))
+            out = block(repeated)
+            if i < 36:
+                assert torch.equal(out, repeated)
+        assert torch.equal(out[1], repeated[1])
+        assert out[0].flatten().tolist() == pytest.approx([7.0, 3.0, 3.0])
+        history.observe(torch.tensor([43, 144]))
+        assert torch.equal(block(repeated), repeated)
+    assert not block._forward_hooks
+
+
+def test_a_long_loop_does_not_contaminate_the_reference_state() -> None:
+    history = Recurrence(1, torch.device("cpu"), {0})
+    block = torch.nn.Identity()
+    base = torch.tensor([[[0.0, 4.0, 5.0]]])
+    with Escape(0.7, patience=24).attach(block, history, torch.tensor([1.0, 0.0, 0.0])):
+        block(base)
+        for i in range(250):
+            history.observe(torch.tensor([1]))
+            result = block(base + torch.tensor([3.0, 10.0, 0.0]))
+        assert result.flatten().tolist() == pytest.approx([3.0, 7.0, 5.0])
+
+
+def test_patience_requires_an_active_escape_and_a_full_repeat_window() -> None:
+    from typing import cast
+
+    from steering.recovery import Recovery
+
+    assert Recovery().patience == 0
+    assert Recovery(escape=0.5, patience=24).patience == 24
+    with pytest.raises(ValueError):
+        Recovery(patience=24)
+    for level in (-1, 11, True, 128.5):
+        with pytest.raises(ValueError):
+            Escape(0.5, patience=cast(int, level))
+        with pytest.raises(ValueError):
+            Recovery(escape=0.5, patience=cast(int, level))

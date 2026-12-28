@@ -78,6 +78,7 @@ class Recovery:
     release: int = 24
     stable: bool = False
     escape: float = 0.0
+    patience: int = 0
 
     def __post_init__(self) -> None:
         if (
@@ -88,6 +89,8 @@ class Recovery:
             or not isinstance(self.stable, bool)
             or type(self.escape) not in {int, float}
             or not 0 <= self.escape <= 1
+            or type(self.patience) is not int
+            or (self.patience != 0 and (not self.escape or self.patience < 12))
         ):
             raise ValueError("Invalid recovery settings")
 
@@ -179,7 +182,7 @@ class Recovery:
                 stack.enter_context(memory.attach(decoder.layer(layer).block))
             if self.escape:
                 layer = max(0, decoder.depth - 3)
-                brake = Escape(self.escape)
+                brake = Escape(self.escape, self.patience)
                 stack.enter_context(
                     brake.attach(
                         decoder.layer(layer).block,
