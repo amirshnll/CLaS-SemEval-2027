@@ -1,8 +1,9 @@
 import argparse
 import json
 from dataclasses import asdict, dataclass
+from math import isclose, isfinite
 from pathlib import Path
-from statistics import fmean
+from statistics import fmean, median, pstdev
 
 from steering.effects import Feedback
 from steering.meaning import Fidelity
@@ -16,6 +17,12 @@ class Reading:
     before: float
     after: float
     downstream: float
+    rival_margin: float = 0.0
+    recurrence: float = 0.0
+
+    @property
+    def state(self) -> tuple[float, float, float]:
+        return self.before, self.rival_margin, self.recurrence
 
 
 @dataclass(frozen=True)
@@ -35,7 +42,13 @@ class Observation:
             assessed = item["assessment"]
             row = Assessment(assessed["hit"], Fidelity(**assessed["fidelity"]))
             readings = {
-                r["step"]: Reading(r["features"][0], r["after"][0], r["downstream"][0])
+                r["step"]: Reading(
+                    r["features"][0],
+                    r["after"][0],
+                    r["downstream"][0],
+                    r["features"][1],
+                    r["features"][3],
+                )
                 for r in item["readings"]
             }
             result.append(
@@ -71,8 +84,92 @@ class PulseChange:
 
 
 @dataclass(frozen=True)
+class HistoryContrast:
+    active: int
+    matches: list[tuple[int, int]]
+    reduction_at_high_risk: int
+    increase_at_high_risk: int
+
+    @staticmethod
+    def match(states: dict[int, Reading]) -> list[tuple[int, int]]:
+        if len(states) < 2:
+            return []
+        threshold = median(s.recurrence for s in states.values())
+        first = max(pstdev(s.before for s in states.values()), 1e-6)
+        second = max(pstdev(s.rival_margin for s in states.values()), 1e-6)
+        edges = []
+        for i, a in states.items():
+            if a.recurrence <= threshold:
+                continue
+            for j, b in states.items():
+                if b.recurrence >= threshold:
+                    continue
+                distance = max(
+                    abs(a.before - b.before) / first,
+                    abs(a.rival_margin - b.rival_margin) / second,
+                )
+                if distance <= 0.25:
+                    edges.append((distance, i, j))
+        matches = []
+        used: set[int] = set()
+        for _, i, j in sorted(edges):
+            if i not in used and j not in used:
+                matches.append((i, j))
+                used.update((i, j))
+        return matches
+
+
+@dataclass(frozen=True)
 class PulseAudit:
     step: int
+
+    def contrast(self, rows: list[Observation]) -> HistoryContrast:
+        groups: dict[int, dict[float, Observation]] = {}
+        for row in rows:
+            group = groups.setdefault(row.question, {})
+            if row.factor in group:
+                raise ValueError("Duplicate pulse reading")
+            group[row.factor] = row
+        states: dict[int, Reading] = {}
+        for question, group in groups.items():
+            if (
+                set(group) != {0.5, 1.0, 1.5}
+                or len({r.active for r in group.values()}) != 1
+            ):
+                raise ValueError("Expected matched triples")
+            if not group[1.0].active:
+                continue
+            if any(
+                self.step not in r.readings or r.tokens < self.step
+                for r in group.values()
+            ):
+                raise ValueError("Missing state before the pulse")
+            baseline = group[1.0].readings[self.step]
+            for branch in group.values():
+                observed = branch.readings[self.step]
+                if not all(
+                    isfinite(a) and isclose(a, b, rel_tol=1e-4, abs_tol=1e-5)
+                    for a, b in zip(baseline.state, observed.state, strict=True)
+                ):
+                    raise ValueError("Different states before treatment")
+            states[question] = baseline
+        matches = HistoryContrast.match(states)
+
+        def action(question: int) -> float:
+            utility = {
+                k: Reselection.utility(r.row) for k, r in groups[question].items()
+            }
+            best, runner, _ = sorted(utility, key=utility.__getitem__, reverse=True)
+            return (
+                best
+                if utility[best] - utility[runner] > Reselection().minimum_gain
+                else 1.0
+            )
+
+        actions = [(action(i), action(j)) for i, j in matches]
+        return HistoryContrast(
+            len(states), matches, actions.count((0.5, 1.5)), actions.count((1.5, 0.5))
+        )
 
     @staticmethod
     def margins(
@@ -136,8 +233,10 @@ class PulseAudit:
     @classmethod
     def export(cls, study: Path, destination: Path) -> None:
         effects: dict[int, dict[float, object]] = {}
+        contrasts: dict[int, object] = {}
         for step in Feedback.steps:
             samples = Observation.load(study / f"pulse_{step}" / "samples.json")
+            contrasts[step] = asdict(cls(step).contrast(samples))
             effects[step] = {}
             if not any(r.active for r in samples):
                 continue
@@ -155,6 +254,9 @@ class PulseAudit:
                 )
         destination.write_text(
             json.dumps(effects, allow_nan=False, indent=2), encoding="utf-8"
+        )
+        destination.with_name("contrasts.json").write_text(
+            json.dumps(contrasts, allow_nan=False, indent=2), encoding="utf-8"
         )
 
 
