@@ -4,6 +4,7 @@ import torch
 from torch import Tensor
 
 from steering.anticipation import Preview
+from steering.cues import TokenCues
 from steering.departure import ExitModel, Windows
 from steering.lookahead import Lookahead
 from steering.recurrence import Recurrence
@@ -16,12 +17,16 @@ class ExitPolicy:
     high: float = 0.45
     early: bool = False
     preview: float | None = None
+    filtered: bool = False
 
     def __post_init__(self) -> None:
         if (
             not 0 <= self.floor <= 1
             or not 0 < self.low < self.high <= 1
             or not isinstance(self.early, bool)
+            or not isinstance(self.filtered, bool)
+            or self.filtered
+            and self.preview is None
             or self.preview is not None
             and (
                 type(self.preview) not in {float, int}
@@ -33,11 +38,23 @@ class ExitPolicy:
 
 
 class ExitController:
-    def __init__(self, model: ExitModel, policy: ExitPolicy) -> None:
+    def __init__(
+        self, model: ExitModel, policy: ExitPolicy, cues: TokenCues | None = None
+    ) -> None:
+        if (
+            policy.filtered != (cues is not None)
+            or cues is not None
+            and (
+                len(cues.history) != len(model.table)
+                or cues.history.device != model.table.device
+            )
+        ):
+            raise ValueError("Expected matching language cues for the filtered preview")
         self.model = model
         self.policy = policy
+        evidence = cues.history if cues is not None else model.table[:, 0]
         self.ahead = (
-            Lookahead(Preview(model.table[:, 0], policy.high), policy.preview)
+            Lookahead(Preview(evidence, policy.high, cues), policy.preview)
             if policy.preview is not None
             else None
         )

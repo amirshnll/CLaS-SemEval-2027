@@ -12,6 +12,7 @@ from steering.adaptive import Correction, Option
 from steering.baselines import DiffMean, Lape
 from steering.branches import Branches
 from steering.competition import Corpus, Model, Submission, Track
+from steering.cues import TokenCues
 from steering.decoder import Precision, Runtime
 from steering.effects import EffectModel, Feedback
 from steering.exit_control import ExitController
@@ -235,6 +236,8 @@ class Campaign:
                 data["feedback"] = self.routes.feedback[key.source, key.target]
             if (key.source, key.target) in self.routes.forecasts:
                 forecast = asdict(self.routes.forecasts[key.source, key.target])
+                if not forecast["policy"]["filtered"]:
+                    forecast["policy"].pop("filtered")
                 if forecast["policy"]["preview"] is None:
                     forecast["policy"].pop("preview")
                 data["exit"] = forecast
@@ -259,6 +262,7 @@ class Campaign:
         feedback = None
         forecast = None
         probe = None
+        cues = None
         if self.routes is not None:
             forecast = self.routes.forecasts.get((key.source, key.target))
             if forecast is not None:
@@ -267,6 +271,13 @@ class Campaign:
                 probe = forecast.build(
                     self.runtime.device, len(self.runtime.tokenizer), questions
                 )
+                if forecast.policy.filtered:
+                    cues = TokenCues.load(
+                        self.runtime.tokenizer,
+                        probe.table[:, 0],
+                        key.source,
+                        key.target,
+                    )
             params = self.routes.feedback.get((key.source, key.target))
             if params is not None:
                 feedback = Feedback(EffectModel.read(params, self.runtime.device))
@@ -299,7 +310,7 @@ class Campaign:
                     ids, gains = correction.generate(tokens, option, self.limit)
                 else:
                     watch = (
-                        ExitController(probe, forecast.policy)
+                        ExitController(probe, forecast.policy, cues)
                         if forecast is not None and probe is not None
                         else None
                     )

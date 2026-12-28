@@ -18,6 +18,27 @@ from steering.suite import Suite
 from tests.test_exit_control import monitor
 
 
+def test_cues_are_required_only_for_the_filtered_preview() -> None:
+    from steering.cues import TokenCues
+
+    with pytest.raises(ValueError):
+        ExitPolicy(filtered=True)
+    policy = ExitPolicy(preview=2.0, filtered=True)
+    model = monitor().model
+    with pytest.raises(ValueError):
+        ExitController(model, policy)
+    cues = TokenCues.build([" aber"] * len(model.table), model.table[:, 0], "de", "sw")
+    control = ExitController(model, policy, cues)
+    assert control.ahead is not None
+    assert control.ahead.preview.cues is cues
+    with pytest.raises(ValueError):
+        ExitController(model, ExitPolicy(), cues)
+    with pytest.raises(ValueError):
+        ExitController(
+            model, policy, TokenCues.build([" aber"], torch.ones(1), "de", "sw")
+        )
+
+
 def book(path: Path, floor: float = 0.4, /, **updates: object) -> RouteBook:
     pair = ("de", "sw")
     key = Model.LLAMA.identity(*pair, "fp16")
