@@ -284,7 +284,7 @@ def main() -> None:
         chosen = RouteBook.read(
             args.selected, model, args.precision, [(source, target)], "v7"
         )
-        if chosen.feedback:
+        if chosen.feedback or chosen.recovery:
             raise ValueError("Choose a route before fitting feedback")
         selected = chosen.get(source, target)
         routes = json.loads(args.selected.read_text(encoding="utf-8"))["routes"]

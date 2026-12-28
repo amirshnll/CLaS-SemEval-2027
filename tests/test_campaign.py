@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -144,3 +145,84 @@ def test_incomplete_feedback_cannot_be_published(tmp_path: Path) -> None:
             [[{"step": 0, "scale": 1.0}]],
         )
     assert not archive.finished(key, "run")
+
+
+def test_recovery_routes_require_compatible_and_unambiguous_parameters(
+    tmp_path: Path,
+) -> None:
+    from steering.recovery import Recovery
+    from steering.retuning import Retuning
+
+    pair = ("de", "sw")
+    settings = Recovery(0.35, 0.8, 24)
+    record: dict[str, object] = {
+        "option": asdict(Option("stream", 16, 3.5)),
+        "recovery": asdict(settings),
+    }
+
+    def load() -> RouteBook:
+        Retuning.save(tmp_path, Model.LLAMA, Precision.FP16, {"de_to_sw": record})
+        return RouteBook.read(
+            tmp_path / "routes.json", Model.LLAMA, Precision.FP16, [pair], "v7"
+        )
+
+    assert load().recovery == {pair: settings}
+    record["option"] = asdict(Option("base", 16, 1.0))
+    with pytest.raises(ValueError):
+        load()
+    record["option"] = asdict(Option("fixed", 20, 5.0))
+    record["feedback"] = EffectModel.fit(sample()).export()
+    with pytest.raises(ValueError):
+        load()
+
+
+def test_campaign_recovery_is_auditable_and_does_not_change_the_submission_schema(
+    tmp_path: Path,
+) -> None:
+    from steering.recovery import Generation, Recovery
+
+    pair = ("de", "sw")
+    key = Model.LLAMA.identity(*pair, "fp16")
+    questions = ["eins", "zwei", "drei"]
+    (tmp_path / "de.txt").write_text("\n".join(questions))
+    option = Option("stream", 16, 3.5)
+    controls = Recovery(0.35, 0.8, 24)
+    routes = RouteBook({pair: option}, recovery={pair: controls})
+    plans = Mock()
+    plans.path.return_value = tmp_path / "de.txt"
+    archive = Archive(tmp_path / "answers", tmp_path / "receipts")
+    runtime = Mock()
+    runtime.device = torch.device("cpu")
+    runtime.decode.side_effect = lambda tokens: ["jibu"] * len(tokens)
+    job = Campaign(
+        runtime,
+        Model.LLAMA,
+        Mock(),
+        "profile",
+        plans,
+        "v7",
+        routes,
+        None,
+        archive,
+        2,
+        Precision.FP16,
+        64,
+    )
+    regular = replace(job, routes=RouteBook({pair: option}))
+    assert job.stamp(key, Track("t2"), questions) != regular.stamp(
+        key, Track("t2"), questions
+    )
+    batches = [
+        Generation(torch.ones(2, 32), torch.ones(2), [[], [19, 20]]),
+        Generation(torch.ones(1, 32), torch.ones(1), [[15]]),
+    ]
+    with (
+        patch("steering.recovery.Recovery.generate", side_effect=batches),
+        patch("torch.cuda.reset_peak_memory_stats"),
+        patch("torch.cuda.max_memory_allocated", return_value=0),
+    ):
+        job.run(Suite("t2", "ja"), [pair], Corpus(tmp_path), tmp_path / "log")
+    record = json.loads((archive.receipts / "de_to_sw.json").read_text())
+    assert record["recurrences"] == [[], [19, 20], [15]]
+    assert record["recovery"] == asdict(controls)
+    assert "recurrences" not in (archive.answers / "de_to_sw.json").read_text()

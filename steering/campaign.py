@@ -17,6 +17,7 @@ from steering.effects import EffectModel, Feedback
 from steering.experiment import Settings
 from steering.moments import Profiles
 from steering.monitor import Monitor
+from steering.recovery import Recovery
 from steering.store import Identity, PlanStore
 from steering.suite import Pair, Suite
 
@@ -54,12 +55,17 @@ class Archive:
         stamp: str,
         gains: list[float],
         readings: Readings | None = None,
+        recovery: Recovery | None = None,
+        recurrences: list[list[int]] | None = None,
     ) -> None:
         if (
             len(questions) != len(gains)
             or len(questions) != len(answers)
             or readings is not None
             and (len(readings) != len(questions) or not all(readings))
+            or (recovery is None) != (recurrences is None)
+            or recurrences is not None
+            and (len(recurrences) != len(questions) or readings is not None)
             or not questions
         ):
             raise ValueError("Incomplete generation")
@@ -80,6 +86,9 @@ class Archive:
             }
             if readings is None:
                 proof["multipliers"] = gains
+                if recovery is not None:
+                    proof["recovery"] = asdict(recovery)
+                    proof["recurrences"] = recurrences
             else:
                 proof["prefill_multipliers"] = gains
                 proof["feedback"] = readings
@@ -93,6 +102,17 @@ class Archive:
 class RouteBook:
     options: dict[Pair, Option]
     feedback: dict[Pair, dict[str, object]] = field(default_factory=dict)
+    recovery: dict[Pair, Recovery] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for pair, config in self.recovery.items():
+            if pair in self.feedback or pair not in self.options:
+                raise ValueError("Recovery requires one unambiguous steering option")
+            if (
+                self.options[pair].method not in {"stream", "fixed"}
+                and config.sustain != 1.0
+            ):
+                raise ValueError("Only continuous steering can taper")
 
     def get(self, source: str, target: str) -> Option:
         return self.options[source, target]
@@ -118,11 +138,17 @@ class RouteBook:
             raise ValueError("Wrong model, revision or precision for these routes")
         options = {}
         policies: dict[Pair, dict[str, object]] = {}
+        recovery: dict[Pair, Recovery] = {}
         for s, t in pairs:
             k = f"{s}_to_{t}"
             if k not in data["routes"]:
                 raise ValueError(f"Missing route for {k}")
             options[s, t] = Option(**data["routes"][k]["option"])
+            config = data["routes"][k].get("recovery")
+            if config is not None:
+                if method != "v7" or set(config) != {"sustain", "contrast", "release"}:
+                    raise ValueError("Invalid V7 recovery configuration")
+                recovery[s, t] = Recovery(**config)
             policy = data["routes"][k].get("feedback")
             if policy is not None:
                 fixed = DiffMean.for_model(model)
@@ -133,7 +159,7 @@ class RouteBook:
                         "Feedback requires the calibrated reference direction"
                     )
                 policies[s, t] = EffectModel.read(policy, torch.device("cpu")).export()
-        return cls(options, policies)
+        return cls(options, policies, recovery)
 
 
 @dataclass(frozen=True)
@@ -172,6 +198,8 @@ class Campaign:
         }
         if self.routes is not None:
             data["option"] = asdict(self.routes.get(key.source, key.target))
+            if (key.source, key.target) in self.routes.recovery:
+                data["recovery"] = asdict(self.routes.recovery[key.source, key.target])
             if (key.source, key.target) in self.routes.feedback:
                 data["feedback"] = self.routes.feedback[key.source, key.target]
             data["plan"] = hashlib.sha256(self.plans.path(key).read_bytes()).hexdigest()
@@ -181,7 +209,11 @@ class Campaign:
 
     @torch.inference_mode()
     def generate(
-        self, key: Identity, questions: list[str], readings: Readings | None = None
+        self,
+        key: Identity,
+        questions: list[str],
+        readings: Readings | None = None,
+        recurrences: list[list[int]] | None = None,
     ) -> tuple[list[str], list[float]]:
         responses: list[str] = []
         multipliers: list[float] = []
@@ -216,7 +248,14 @@ class Campaign:
             tokens = self.runtime.encode(questions[start : start + self.batch])
             if self.routes is not None and correction is not None:
                 option = self.routes.get(key.source, key.target)
-                ids, gains = correction.generate(tokens, option, self.limit)
+                recovery = self.routes.recovery.get((key.source, key.target))
+                if recovery is None:
+                    ids, gains = correction.generate(tokens, option, self.limit)
+                else:
+                    run = recovery.generate(correction, tokens, option, self.limit)
+                    ids, gains = run.tokens, run.gains
+                    if recurrences is not None:
+                        recurrences.extend(run.events)
                 multipliers.extend(gains.tolist())
             elif self.reference is not None:
                 with self.reference.intervene(
@@ -247,9 +286,24 @@ class Campaign:
                     if self.routes is not None and pair in self.routes.feedback
                     else None
                 )
-                replies, gains = self.generate(key, questions, readings)
+                recovery = (
+                    self.routes.recovery.get(pair) if self.routes is not None else None
+                )
+                recurrences: list[list[int]] | None = (
+                    [] if recovery is not None else None
+                )
+                replies, gains = self.generate(key, questions, readings, recurrences)
                 self.archive.publish(
-                    key, self.method, track, questions, replies, stamp, gains, readings
+                    key,
+                    self.method,
+                    track,
+                    questions,
+                    replies,
+                    stamp,
+                    gains,
+                    readings,
+                    recovery,
+                    recurrences,
                 )
                 info = {
                     "pair": key.pair,
