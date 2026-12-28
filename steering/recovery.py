@@ -13,6 +13,7 @@ from steering.directions import PairDirections
 from steering.escape import Escape, EscapeState
 from steering.exit_control import ExitController
 from steering.impact import ImpactProbe
+from steering.neurons import NeuronSteering
 from steering.recurrence import Recurrence
 from steering.token_control import TokenControl
 
@@ -201,7 +202,12 @@ class Recovery:
         *,
         choices: Sequence[Option] | None = None,
         feedback: TokenControl | None = None,
+        neurons: NeuronSteering | None = None,
     ) -> Generation:
+        if neurons is not None and (
+            feedback is None or feedback.scale is not neurons.regulator.scale
+        ):
+            raise ValueError("Neuron and residual feedback must share a regulator")
         if feedback is not None and (
             controller is not None or option.method not in {"stream", "fixed"}
         ):
@@ -272,6 +278,8 @@ class Recovery:
             stack.enter_context(
                 history.track(decoder.model.get_submodule("model.embed_tokens"))
             )
+            if neurons is not None:
+                stack.enter_context(neurons.attach(decoder, history))
             if option.method in {"fixed", "stream"}:
                 if not updates:
                     updates[option.layer] = (
@@ -325,6 +333,7 @@ class Recovery:
                         axis,
                         escape_state,
                         feedback,
+                        neurons,
                     )
                     stack.enter_context(
                         probe.compare(preview, continuation.resume, limit)
@@ -346,6 +355,7 @@ class Continuation:
     axis: Tensor
     state: EscapeState
     feedback: TokenControl | None = None
+    neurons: NeuronSteering | None = None
 
     @contextmanager
     def resume(
@@ -353,15 +363,16 @@ class Continuation:
     ) -> Iterator[None]:
         switches = torch.arange(len(rows), device=rows.device).remainder(2).bool()
         with ExitStack() as stack:
+            feedback = self.feedback.fork(rows) if self.feedback is not None else None
+            if self.neurons is not None:
+                stack.enter_context(self.neurons.attach(decoder, history, rows))
             for layer, update in self.updates.items():
                 stack.enter_context(
                     self.recovery.stream(
                         decoder.layer(layer).block,
                         history,
                         update.index_select(0, rows),
-                        feedback=self.feedback.fork(rows)
-                        if self.feedback is not None
-                        else None,
+                        feedback=feedback,
                     )
                 )
             if self.memory is not None:

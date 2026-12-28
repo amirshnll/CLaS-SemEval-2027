@@ -35,8 +35,12 @@ class GuidedProbe(AdaptiveProbe):
         target: str | tuple[str, ...],
         *,
         policy: SemanticPolicy | None = None,
+        interval: int | None = None,
     ) -> None:
         super().__init__(mask, None)
+        if interval is not None and interval < 8:
+            raise ValueError("Feedback windows must allow at least eight tokens")
+        self.interval = interval
         self.targets = (target,) * len(mask) if isinstance(target, str) else target
         if (
             len(self.targets) != len(mask)
@@ -65,6 +69,7 @@ class GuidedProbe(AdaptiveProbe):
         self.reset()
 
     def reset(self) -> None:
+        self.deferred = False
         self.attempts: list[list[Attempt]] = [[] for _ in self.choices]
         self.semantic_count = torch.zeros_like(self.step)
         self.next_semantic = torch.zeros_like(self.step)
@@ -79,6 +84,7 @@ class GuidedProbe(AdaptiveProbe):
 
     def scan(self, history: Recurrence) -> Tensor | None:
         lag = self.guard.memory.scan(history)
+        self.deferred = self.budget(history.step, 32) < 8
         self.semantic = None
         if lag is None or history.step < 64:
             return None
@@ -100,6 +106,8 @@ class GuidedProbe(AdaptiveProbe):
         return self.semantic
 
     def candidates(self, ready: Tensor) -> Tensor:
+        if self.deferred:
+            return torch.zeros_like(ready)
         first = super().candidates(ready)
         if self.policy is None:
             return first
@@ -113,7 +121,13 @@ class GuidedProbe(AdaptiveProbe):
             return history.lag
         return torch.where(self.semantic.gt(0), self.semantic, history.lag)
 
+    def budget(self, step: int, remaining: int) -> int:
+        if self.interval is None:
+            return remaining
+        return min(remaining, self.interval - step % self.interval)
+
     def windows(self, history: Recurrence, first: Tensor, remaining: int) -> list[int]:
+        remaining = self.budget(history.step, remaining)
         recent = torch.stack(history.matches[-64:]).count_nonzero(0)
         return [
             Window.width(p, n, remaining, semantic=not lag)
