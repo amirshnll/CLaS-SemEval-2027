@@ -54,7 +54,7 @@ class RecoveryTrial:
     def fallback(self, route: dict[str, object], controls: list[Review]) -> Review:
         if "feedback" in route:
             return controls[-1]
-        if len(controls) == 4:
+        if controls[2:] and controls[2].name == "selected":
             return controls[2]
         ref = DiffMean.for_model(self.model)
         if self.incumbent == Option("fixed", ref.layer, ref.strength):
@@ -100,10 +100,19 @@ class RecoveryTrial:
         self, route: dict[str, object], controls: list[Review], candidates: list[Review]
     ) -> dict[str, object]:
         arms = self.arms()
-        if [r.name for r in controls] not in (
-            ["current", "fixed", "feedback"],
-            ["current", "fixed", "selected", "feedback"],
-        ) or [r.name for r in candidates] != list(arms):
+        labels = [r.name for r in controls]
+        skipped = route.get("feedback_skipped") == "insufficient_questions"
+        suffix = [] if skipped else ["feedback"]
+        if (
+            labels
+            not in (
+                ["current", "fixed", *suffix],
+                ["current", "fixed", "selected", *suffix],
+            )
+            or [r.name for r in candidates] != list(arms)
+            or skipped
+            and "feedback" in route
+        ):
             raise ValueError("Missing or mislabeled recovery arms")
         rule = Reselection(uncertainty=2.46 if self.extended else 2.25)
         rule.validate(controls + candidates)

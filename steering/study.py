@@ -176,7 +176,7 @@ class Study:
         self,
         tuning: Retuning,
         current: Option,
-        policy: Feedback,
+        policy: Feedback | None,
         prompts: list[str],
         root: Path,
         selected: Option | None = None,
@@ -198,6 +198,8 @@ class Study:
                     Review(label, tuple(self.evaluator.assess(reference, texts)))
                 )
                 self.save(root / "validation" / (label + ".json"), texts)
+            if policy is None:
+                return reviews
             for start in range(0, len(prompts), tuning.batch):
                 run = self.branches.generate(
                     prompts[start : start + tuning.batch], policy, 1024
@@ -243,16 +245,27 @@ class Study:
                 "questions": questions.tolist(),
             },
         )
-        if len(states) < 28:
-            raise ValueError("Too few active decisions to fit feedback")
-        with Monitor(root).stage("fit"):
-            learned = EffectModel.fit(ComparisonSet(states, effects, questions))
-            self.save(root / "parameters.json", learned.export())
-        policy = Feedback(
-            EffectModel.read(learned.export(), self.branches.runtime.device)
-        )
+        count = len(set(questions.tolist()))
+        policy = None
+        if count >= EffectModel.minimum_questions:
+            with Monitor(root).stage("fit"):
+                learned = EffectModel.fit(ComparisonSet(states, effects, questions))
+                self.save(root / "parameters.json", learned.export())
+                policy = Feedback(
+                    EffectModel.read(learned.export(), self.branches.runtime.device)
+                )
         reviews = self.validate(tuning, option, policy, data.confirm, root, selected)
-        route = self.route(model, option, learned, reviews, selected)
+        route: dict[str, object]
+        if policy is None:
+            route = {
+                "option": asdict(selected or option),
+                "feedback_skipped": "insufficient_questions",
+                "comparisons": [],
+                "validation": [r.report() for r in reviews],
+            }
+        else:
+            route = self.route(model, option, policy.model, reviews, selected)
+        route["active_questions"] = count
         if recovery:
             trial = RecoveryTrial(
                 model, selected or option, extended=recovery == "extended"

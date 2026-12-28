@@ -64,6 +64,7 @@ class EffectModel:
     weights: Tensor
     error: Tensor
     fields: ClassVar[tuple[str, ...]] = ("center", "scale", "weights", "error")
+    minimum_questions: ClassVar[int] = 28
 
     def __post_init__(self) -> None:
         legacy = self.error.shape == (2,)
@@ -75,7 +76,7 @@ class EffectModel:
             and (
                 self.error.ndim != 3
                 or self.error.shape[1:] != (6, 2)
-                or len(self.error) < 28
+                or len(self.error) < self.minimum_questions
             )
             or self.scale.min() <= 0
             or legacy
@@ -96,7 +97,7 @@ class EffectModel:
         cls, x: Tensor, gains: Tensor, groups: Tensor, center: Tensor, scale: Tensor
     ) -> Tensor:
         identifiers: list[int] = sorted(set(groups.tolist()))
-        if len(identifiers) < 28:
+        if len(identifiers) < cls.minimum_questions:
             raise ValueError("Expected at least 28 independent questions")
         estimates = []
         for question in identifiers:
@@ -117,7 +118,7 @@ class EffectModel:
         x, y = samples.states.float(), samples.effects.float()
         if (
             x.ndim != 2
-            or len(x) < 28
+            or len(x) < cls.minimum_questions
             or x.size(1) != 5
             or y.shape != (len(x), 2, 3)
             or not torch.isfinite(x).all()

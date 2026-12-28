@@ -171,3 +171,44 @@ def test_feedback_uses_identical_padding_groups_to_the_fixed_baseline(
         json.loads((tmp_path / "validation" / "feedback.json").read_text())["answers"]
         == prompts
     )
+
+
+def test_short_answers_cannot_inflate_the_number_of_training_questions(
+    tmp_path: Path,
+) -> None:
+    from unittest.mock import patch
+
+    from steering.branches import ComparisonSet
+    from steering.repair import RecoveryTrial
+    from steering.selection import Development
+
+    branches = Mock()
+    branches.reference.layer = 4
+    branches.reference.strength = 10.0
+    evaluator = Mock()
+    evaluator.assess.return_value = list(grade("mock", 18).rows)
+    tuning = Mock(spec=Retuning)
+    tuning.answers.side_effect = lambda items, limit, option: items
+    study = Study(branches, evaluator, 7)
+    checks = ComparisonSet(torch.zeros(26, 5), torch.zeros(26, 2, 3), torch.arange(26))
+    data = Development(
+        [f"screen {i}" for i in range(28)], [f"confirm {i}" for i in range(28)]
+    )
+    option = Option("stream", 4, 5.0)
+    selected = Option("base", 10, 1.0)
+    rivals = [grade(k, 12) for k in RecoveryTrial(Model.AYA, selected).arms()]
+    with (
+        patch.object(Study, "intervene", return_value=checks),
+        patch.object(RecoveryTrial, "evaluate", return_value=rivals),
+        patch.object(EffectModel, "fit", wraps=EffectModel.fit) as fit,
+    ):
+        study.run(tuning, Model.AYA, option, data, tmp_path, selected, "basic")
+    fit.assert_not_called()
+    branches.generate.assert_not_called()
+    result = json.loads((tmp_path / "decision.json").read_text())
+    assert result["option"] == asdict(selected)
+    assert result["feedback_skipped"] == "insufficient_questions"
+    assert result["active_questions"] == 26
+    assert [r["name"] for r in result["validation"]] == ["current", "fixed", "selected"]
+    assert result["recovery_trial"]["winner"] is None
+    assert not (tmp_path / "parameters.json").exists()
