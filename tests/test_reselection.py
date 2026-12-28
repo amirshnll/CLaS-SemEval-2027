@@ -78,6 +78,26 @@ def test_equal_language_accuracy_can_win_by_removing_loops() -> None:
     )
 
 
+def test_correcting_the_language_is_not_penalized_as_copy_loss() -> None:
+    old = Review(
+        "copy", (Assessment(False, Fidelity(0.99, 0.06, 0.0, 0.06, False)),) * 28
+    )
+    translated = Assessment(True, Fidelity(0.91, 0.03, 0.0, 0.07, False))
+    candidate = Review("translation", (translated,) * 27 + old.rows[:1])
+    assert Reselection().decide([old, candidate]).winner == "translation"
+    unrelated = replace(
+        translated, fidelity=replace(translated.fidelity, similarity=0.4)
+    )
+    assert (
+        Reselection().decide([old, Review("bad", (unrelated,) * 28)]).winner == "copy"
+    )
+    preserved = Review("prior", (replace(old.rows[0], hit=True),) * 10 + old.rows[10:])
+    assert (
+        "similarity"
+        in Reselection().decide([preserved, candidate]).comparisons[0].reasons
+    )
+
+
 def test_rejects_empty_unmatched_duplicate_or_invalid_evidence() -> None:
     old = review("old", 12)
     for rows in (

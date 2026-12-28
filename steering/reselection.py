@@ -29,6 +29,7 @@ class Reselection:
     tolerance: float = 0.03
     minimum_gain: float = 0.03
     uncertainty: float = 1.65
+    recovered_floor: float = 0.8
 
     def __post_init__(self) -> None:
         if (
@@ -36,6 +37,7 @@ class Reselection:
             or not 0 <= self.tolerance < 1
             or not 0 <= self.minimum_gain < 1
             or not 0 <= self.uncertainty < 10
+            or not 0 <= self.recovered_floor <= 1
         ):
             raise ValueError("Invalid selection policy")
 
@@ -88,12 +90,20 @@ class Reselection:
             reasons.append("language")
         if new.matched < old.matched - 0.05:
             reasons.append("specificity")
-        similarity = fmean(
+        preserved = [
             b.fidelity.similarity - a.fidelity.similarity
             for a, b in zip(old.rows, new.rows, strict=True)
-        )
-        if similarity < -self.tolerance:
+            if a.hit and b.hit
+        ]
+        recovered = [
+            b.fidelity.similarity
+            for a, b in zip(old.rows, new.rows, strict=True)
+            if not a.hit and b.hit
+        ]
+        if preserved and fmean(preserved) < -self.tolerance:
             reasons.append("similarity")
+        if recovered and fmean(recovered) < self.recovered_floor:
+            reasons.append("recovered_similarity")
         if new.repetition > old.repetition + self.tolerance:
             reasons.append("repetition")
         if sum(r.fidelity.repetition_rate > 0.5 for r in new.rows) > sum(
