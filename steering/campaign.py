@@ -200,6 +200,7 @@ class RouteBook:
                     "escape",
                     "patience",
                     "min_matches",
+                    "short_cycles",
                 } != {
                     "sustain",
                     "contrast",
@@ -272,7 +273,7 @@ class Campaign:
                 data["impact"] = asdict(self.routes.impacts[key.source, key.target])
             if (key.source, key.target) in self.routes.recovery:
                 recovery = asdict(self.routes.recovery[key.source, key.target])
-                for setting in ("min_matches", "patience", "escape"):
+                for setting in ("min_matches", "patience", "escape", "short_cycles"):
                     if not recovery[setting]:
                         recovery.pop(setting)
                 data["recovery"] = recovery

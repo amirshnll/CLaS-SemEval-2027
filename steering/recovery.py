@@ -37,6 +37,18 @@ class Memory:
     axis: Tensor
     contrast: float
     stable: bool = False
+    short_cycles: bool = False
+
+    def correction(self, component: Tensor) -> Tensor:
+        history = self.history
+        if not self.short_cycles or history.step < 7:
+            return self.contrast * component
+        short = history.lag.gt(0) & history.lag.le(4)
+        repeated = short & history.lag.eq(history.matches[-2])
+        persistent = repeated & history.lag.eq(history.matches[-3])
+        pressure = (repeated.float() + persistent.float()) * 0.5
+        scale = self.contrast + (1.0 - self.contrast) * pressure
+        return scale[:, None] * component
 
     @contextmanager
     def attach(
@@ -76,7 +88,7 @@ class Memory:
                 )
             else:
                 average.lerp_(x, 1 / min(64, history.step))
-            adjusted = x - self.contrast * component
+            adjusted = x - self.correction(component)
             return torch.where(
                 (history.lag > 0)[:, None, None],
                 adjusted[:, None].to(output.dtype),
@@ -103,6 +115,7 @@ class Recovery:
     escape: float = 0.0
     patience: int = 0
     min_matches: int = 0
+    short_cycles: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -115,11 +128,24 @@ class Recovery:
             or not 0 <= self.escape <= 1
             or type(self.patience) is not int
             or type(self.min_matches) is not int
+            or type(self.short_cycles) is not bool
             or (not self.escape and (self.patience or self.min_matches))
         ):
             raise ValueError("Invalid recovery settings")
         if self.escape:
             Escape(self.escape, self.patience, self.min_matches)
+
+    def history(
+        self,
+        size: int,
+        device: torch.device,
+        stops: set[int],
+        controller: ExitController | None = None,
+    ) -> Recurrence:
+        early = self.short_cycles or (
+            controller is not None and controller.policy.early
+        )
+        return Recurrence(size, device, stops, early=early)
 
     def availability(self, history: Recurrence) -> Tensor:
         if self.release == 0:
@@ -195,12 +221,7 @@ class Recovery:
         stops = (
             set(eos if isinstance(eos, list) else [eos]) if eos is not None else set()
         )
-        history = Recurrence(
-            len(batch.ids),
-            runtime.device,
-            stops,
-            early=controller is not None and controller.policy.early,
-        )
+        history = self.history(len(batch.ids), runtime.device, stops, controller)
         gains = torch.ones(len(batch.ids), device=runtime.device)
         updates: dict[int, Tensor] = {}
         if choices is not None:
@@ -271,7 +292,11 @@ class Recovery:
             if self.contrast:
                 layer = max(0, decoder.depth - 5)
                 memory = Memory(
-                    history, correction.difference(layer), self.contrast, self.stable
+                    history,
+                    correction.difference(layer),
+                    self.contrast,
+                    self.stable,
+                    self.short_cycles,
                 )
                 state = stack.enter_context(memory.attach(decoder.layer(layer).block))
                 memory_state = (memory, state)

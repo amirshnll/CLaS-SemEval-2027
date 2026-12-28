@@ -12,6 +12,53 @@ from steering.recurrence import Recurrence
 from tests.models import TestModels
 
 
+def test_short_cycles_get_early_contrast_without_rewriting_natural_repetitions() -> (
+    None
+):
+    policy = Recovery(short_cycles=True)
+    history = policy.history(3, torch.device("cpu"), {0})
+    for i in range(6):
+        history.observe(torch.tensor([7, i % 2 + 1, i + 1]))
+    assert history.lag.tolist() == [1, 2, 0]
+    assert policy.availability(history).tolist() == [0, 0, 1]
+    assert not Recovery().history(1, torch.device("cpu"), set()).early
+    with pytest.raises(ValueError):
+        Recovery(short_cycles=Mock())
+
+
+def test_persistent_cycle_correction_ramps_up_without_distorting_language_or_other_rows() -> (
+    None
+):
+    h = Recurrence(3, torch.device("cpu"), {0}, early=True)
+    memory = Memory(h, torch.tensor([1.0, 0.0]), 0.8, stable=True, short_cycles=True)
+    block = torch.nn.Identity()
+    x = torch.tensor([[[2.0, 5.0]]] * 3)
+    with memory.attach(block) as state:
+        block(torch.zeros_like(x))
+        for i in range(8):
+            h.observe(torch.tensor([9, 0 if i == 6 else 9, i + 1]))
+            y = block(x)
+            assert torch.equal(y[:, :, 0], x[:, :, 0])
+            assert torch.equal(y[2], x[2])
+            if i == 5:
+                assert y[0, 0, 1].item() == pytest.approx(1.0)
+        assert y[0, 0, 1].item() < 1
+        assert torch.equal(y[1], x[1])
+        rows = torch.tensor([2, 0, 0])
+        branch = h.fork(rows)
+        preview = Memory(branch, memory.axis, 0.8, stable=True, short_cycles=True)
+        shadow = torch.nn.Identity()
+        with preview.attach(shadow, state.fork(rows)):
+            ids = torch.tensor([9, 9, 10])
+            branch.observe(ids[rows])
+            projected = shadow(x[rows])
+            h.observe(ids)
+            assert torch.equal(projected, block(x)[rows])
+            assert torch.equal(projected[0], x[2])
+        h.observe(torch.tensor([23, 1, 11]))
+        assert torch.equal(block(x), x)
+
+
 def test_repeated_states_are_corrected_only_perpendicular_to_language() -> None:
     history = Recurrence(2, torch.device("cpu"), {0}, span=2, horizon=4)
     memory = Memory(history, torch.tensor([1.0, 0.0, 0.0]), 0.8)
