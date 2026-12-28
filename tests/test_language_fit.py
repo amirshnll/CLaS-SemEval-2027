@@ -69,3 +69,48 @@ def test_audit_scores_future_predictions_against_a_constant_forecast() -> None:
     assert stats["reference"] == pytest.approx(0.25)
     assert stats["positives"] == 2
     assert stats["wrong"] == 0
+
+
+def test_ambiguous_chinese_labels_with_japanese_kana_are_not_exit_targets() -> None:
+    detector = Mock()
+    detector.identify.return_value = "zh"
+    labels = WindowLabels(Mock(), detector, "ja")
+    assert labels.label("水道は水上交通のための道を提供します。") is None
+    assert labels.label("在城市的水道里有许多小型的船只。") == 1
+    detector.identify.return_value = "ja"
+    assert labels.label("水道は水上交通のための道を提供します。") == 0
+
+
+def test_forecast_diagnostics_separate_departures_from_an_already_wrong_language() -> (
+    None
+):
+    from steering.departure import Windows
+
+    tokenizer = Mock()
+    tokenizer.batch_decode.return_value = [
+        "the first passage in the target",
+        "already in another language",
+        "in the target long enough",
+        "abstain",
+    ]
+    detector = Mock()
+    detector.identify.side_effect = ["sw", "de", "sw"]
+    windows = Windows(
+        torch.tensor([[-1] * 24 + list(range(8))] * 4),
+        torch.tensor([1.0, 1.0, 0.0, 0.0]),
+        torch.tensor([2, 4, 2, 5]),
+    )
+    sampler = WindowLabels(tokenizer, detector, "sw")
+    report = sampler.audit(windows, torch.tensor([0.3, 0.9, 0.1, 0.1]), 0.2)
+    assert report["all"]["windows"] == 4
+    assert report["all"]["positives"] == 2
+    assert report["target_prefix"]["windows"] == 2
+    assert report["target_prefix"]["positives"] == 1
+    assert report["target_prefix"]["wrong"] == 1
+    assert report["target_prefix"]["questions"] == 1
+    assert tokenizer.batch_decode.call_args.args[0] == [list(range(8))] * 4
+    detector.identify.side_effect = ["de"] * 3
+    report = sampler.audit(windows, torch.tensor([0.3, 0.9, 0.1, 0.1]), 0.2)
+    assert report["target_prefix"] == {"windows": 0}
+    with pytest.raises(ValueError):
+        sampler.audit(windows, torch.tensor([0.1]), 0.2)

@@ -68,6 +68,12 @@ class WindowLabels:
         if sum(c.isalpha() for c in text) < 12 or Fidelity.repetition(text) > 0.35:
             return None
         language = self.detector.identify(text)
+        if (
+            self.target == "ja"
+            and language == "zh"
+            and any("ぁ" <= c <= "ゖ" or "ァ" <= c <= "ヺ" for c in text)
+        ):
+            return None
         return None if language == "unk" else int(language != self.target)
 
     def collect(self, examples: Examples) -> Windows:
@@ -137,6 +143,16 @@ class WindowLabels:
 
     @staticmethod
     def report(risk: Tensor, truth: Tensor, prior: float) -> dict[str, float]:
+        if (
+            risk.shape != truth.shape
+            or risk.ndim != 1
+            or not 0 <= prior <= 1
+            or not ((risk >= 0) & (risk <= 1)).all()
+            or not ((truth == 0) | (truth == 1)).all()
+        ):
+            raise ValueError("Invalid forecast measurements")
+        if not len(truth):
+            return {"windows": 0}
         return {
             "windows": len(truth),
             "positives": float(truth.sum()),
@@ -144,6 +160,39 @@ class WindowLabels:
             "brier": float((risk - truth).square().mean()),
             "reference": float((truth - prior).square().mean()),
         }
+
+    def audit(
+        self, windows: Windows, risk: Tensor, prior: float
+    ) -> dict[str, dict[str, float]]:
+        truth = windows.exits
+        all_windows = self.report(risk, truth, prior)
+        if (
+            len(windows.prefixes) != len(truth)
+            or windows.questions.shape != truth.shape
+        ):
+            raise ValueError("Unaligned language windows")
+        text = self.tokenizer.batch_decode(
+            [
+                [token for token in row if token >= 0]
+                for row in windows.prefixes.tolist()
+            ],
+            skip_special_tokens=True,
+            clean_up_tokenization_spaces=False,
+        )
+        mask = torch.tensor(
+            [self.label(t) == 0 for t in text], device=truth.device, dtype=torch.bool
+        )
+        target = self.report(risk[mask], truth[mask], prior)
+        for metrics, valid in [(all_windows, torch.ones_like(mask)), (target, mask)]:
+            if not metrics["windows"]:
+                continue
+            groups = windows.questions[valid]
+            metrics["questions"] = len(torch.unique(groups))
+            metrics["affected_questions"] = len(torch.unique(groups[truth[valid] == 1]))
+            metrics["detected"] = float(
+                ((risk[valid] >= 0.5) & (truth[valid] == 1)).sum()
+            )
+        return {"all": all_windows, "target_prefix": target}
 
 
 def main() -> None:
