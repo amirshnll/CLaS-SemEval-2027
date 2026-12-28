@@ -51,6 +51,7 @@ class Command:
     limit: int = 1024
     action: str | None = None
     adaptive_dir: Path | None = None
+    llama_fluency: bool = False
 
     @classmethod
     def parse(cls, args: Sequence[str] | None = None) -> "Command":
@@ -110,6 +111,12 @@ class Command:
             else:
                 sub.add_argument("--questions-dir", type=Path, required=True)
                 sub.add_argument("--adaptive-dir", type=Path)
+                sub.add_argument(
+                    "--llama-fluency",
+                    action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="Reduce sustained steering and interrupt short cycles in adaptive Llama runs",
+                )
                 sub.add_argument("--out", type=Path, required=True)
                 sub.add_argument("--limit", type=int, default=1024)
                 sub.add_argument(
@@ -133,6 +140,10 @@ class Command:
             self.model, self.precision, Track(self.track, self.t3_target), self.batch
         )
         settings.validate_limit(self.limit)
+        if self.llama_fluency and (
+            self.model != Model.LLAMA or self.adaptive_dir is None
+        ):
+            raise ValueError("Llama fluency control requires an adaptive Llama bundle")
         if self.adaptive_dir is not None:
             if self.action is not None or self.mode != "generate":
                 raise ValueError(
@@ -149,6 +160,7 @@ class Command:
                 self.reports,
                 self.batch,
                 self.limit,
+                fluency=self.llama_fluency,
             )
             return
         keys = [self.model.identity(s, t, self.precision) for s, t in self.pairs()]

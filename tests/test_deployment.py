@@ -11,6 +11,31 @@ from steering.deployment import Deployment
 from steering.parallel import Responses, Schedule
 
 
+def test_fluency_control_requires_llama_and_a_calibrated_bundle() -> None:
+    args = [
+        "generate",
+        "--track",
+        "t1",
+        "--questions-dir",
+        "questions",
+        "--out",
+        "answers",
+        "--llama-fluency",
+        "--model",
+    ]
+    bundle = ["--adaptive-dir", "bundle"]
+    with patch.object(Deployment, "run") as generate:
+        with pytest.raises(ValueError, match="adaptive"):
+            Command.parse([*args, Model.LLAMA.value]).run()
+        with pytest.raises(ValueError, match="Llama"):
+            Command.parse([*args, Model.AYA.value, *bundle]).run()
+        generate.assert_not_called()
+        Command.parse([*args, Model.LLAMA.value, *bundle]).run()
+        assert generate.call_args.kwargs["fluency"] is True
+        Command.parse([*args, Model.LLAMA.value, *bundle, "--no-llama-fluency"]).run()
+        assert generate.call_args.kwargs["fluency"] is False
+
+
 def test_generation_can_explicitly_request_an_adaptive_bundle(tmp_path: Path) -> None:
     cmd = Command.parse(
         [
@@ -37,6 +62,7 @@ def test_generation_can_explicitly_request_an_adaptive_bundle(tmp_path: Path) ->
     with patch.object(Deployment, "run") as generate:
         cmd.run()
         generate.assert_called_once()
+        assert generate.call_args.kwargs["fluency"] is False
     assert cmd.adaptive_dir == Path("bundle")
 
 

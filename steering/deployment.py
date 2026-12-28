@@ -68,6 +68,8 @@ class Deployment:
         reports: Path,
         batch: int,
         limit: int,
+        *,
+        fluency: bool = False,
     ) -> None:
         root = reports / f"adaptive_{time_ns()}"
         with Monitor(root).stage("load"):
@@ -91,6 +93,8 @@ class Deployment:
                 "track": asdict(track),
                 "batch": batch,
                 "limit": limit,
+                "fluency": fluency,
+                "recovery": asdict(Parallel.policy(model, fluency)),
                 "links": {
                     f"{s}_to_{t}": asdict(link)
                     for (s, t), link in transfer.links.items()
@@ -107,6 +111,7 @@ class Deployment:
                 Detector.load(),
                 transfer.confirmed(base, folder / "routes.json"),
                 predictor,
+                fluency=fluency,
             )
         cls(runner).publish(schedule, track, out, root, batch, limit)
 
