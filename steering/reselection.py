@@ -21,6 +21,7 @@ class Comparison:
 class Decision:
     winner: str
     comparisons: tuple[Comparison, ...]
+    needs_review: bool
 
 
 @dataclass(frozen=True)
@@ -72,11 +73,24 @@ class Reselection:
             - 0.2 * f.repetition_rate
         )
 
+    @staticmethod
+    def unresolved(review: Review) -> bool:
+        return review.rate < 0.5 or review.repetition > 0.25
+
     @classmethod
     def finalists(cls, reviews: Sequence[Review]) -> list[str]:
         cls.validate(reviews)
-        best = max(reviews[1:], key=lambda r: (fmean(map(cls.utility, r.rows)), r.rate))
-        return [reviews[0].name, best.name]
+        ranked = sorted(
+            reviews[1:],
+            key=lambda r: (fmean(map(cls.utility, r.rows)), r.rate),
+            reverse=True,
+        )
+        names = [reviews[0].name, ranked[0].name]
+        if cls.unresolved(reviews[0]):
+            reserve = next((r for r in ranked[1:] if r.rate >= 0.5), None)
+            if reserve is not None:
+                names.append(reserve.name)
+        return names
 
     def compare(self, old: Review, new: Review) -> Comparison:
         differences = [
@@ -140,4 +154,5 @@ class Reselection:
             if accepted
             else old.name
         )
-        return Decision(winner, comparisons)
+        selected = next(r for r in reviews if r.name == winner)
+        return Decision(winner, comparisons, self.unresolved(selected))

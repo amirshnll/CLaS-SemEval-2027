@@ -109,3 +109,33 @@ def test_rejects_empty_unmatched_duplicate_or_invalid_evidence() -> None:
     ):
         with pytest.raises(ValueError):
             Reselection().decide(rows)
+
+
+def test_keeps_a_second_viable_challenger_when_the_incumbent_is_failing() -> None:
+    old = review("old", 3)
+    weak = review("weak", 2)
+    fixed = review("fixed", 25, missing=2)
+    stream = review("stream", 23, missing=1)
+    names = Reselection.finalists([old, fixed, stream, weak])
+    assert names == ["old", "fixed", "stream"]
+    assert Reselection().decide([old, fixed, stream]).winner == "stream"
+    assert Reselection.finalists([review("working", 25), fixed, stream]) == [
+        "working",
+        "fixed",
+    ]
+    assert Reselection.finalists([review("loops", 26, repeat=0.45), fixed, stream]) == [
+        "loops",
+        "fixed",
+        "stream",
+    ]
+
+
+def test_decision_flags_unresolved_pairs_instead_of_reporting_success() -> None:
+    policy = Reselection()
+    assert policy.decide(
+        [review("old", 1), review("irrelevant", 26, missing=5)]
+    ).needs_review
+    assert policy.decide(
+        [review("old", 28, repeat=0.65), review("other", 4)]
+    ).needs_review
+    assert not policy.decide([review("old", 1), review("good", 28)]).needs_review
