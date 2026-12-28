@@ -8,6 +8,7 @@ from steering.impact_training import GradedAnswer
 from steering.joint_effect import Adaptation, Label
 from steering.joint_policy import Outcome, PromptStudy, PromptTrial
 from steering.meaning import Encoder
+from steering.refinement import Refinement
 from steering.response_effect import Observation
 
 
@@ -79,7 +80,9 @@ class AdaptiveTraining:
         self.prompts[key] = pair.question
         self.scores.setdefault(key, {})[option] = outcome
 
-    def fit(self, encoder: Encoder) -> ImpactPlan:
+    def fit(
+        self, encoder: Encoder, *, topics: Mapping[str, str] | None = None
+    ) -> ImpactPlan:
         matched = []
         for key, results in self.scores.items():
             if len(results) != len(self.options):
@@ -97,4 +100,11 @@ class AdaptiveTraining:
             for (key, scores), x in zip(matched, vectors.tolist(), strict=True)
         )
         adaptation = Adaptation(PromptStudy(self.options, trials), tuple(self.labels))
-        return replace(self.base, adaptation=adaptation, horizon=8)
+        refinement = (
+            self.base.refinement
+            if topics is None
+            else Refinement.fit(adaptation.study, topics)
+        )
+        return replace(
+            self.base, adaptation=adaptation, horizon=8, refinement=refinement
+        )

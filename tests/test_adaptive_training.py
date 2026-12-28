@@ -40,9 +40,31 @@ def test_fit_pairs_the_same_questions_and_discards_incomplete_quality_targets() 
     assert config.adaptation is not None
     assert len(config.adaptation.study.trials) == 31
     assert len(config.adaptation.labels) == 363
+    assert config.refinement is None
     assert config.adaptation.study.trials[0].outcomes[0].relevance == 0.5
     with pytest.raises(ValueError):
         data.add(option, q, before, after)
+
+
+def test_training_can_calibrate_from_held_out_topics() -> None:
+    data = training()
+    before = grade("a", 1, 0.6)
+    after = grade("b", 2, 0.3)
+    for i in range(36):
+        for option in data.options:
+            data.add(
+                option,
+                Pair(f"test {i}", Intervention(200, (0.2,) * 10, False), "a", "b"),
+                before,
+                after,
+            )
+    encoder = Mock()
+    encoder.encode.return_value = torch.eye(36)
+    topics = {key: str(i // 2) for i, key in enumerate(data.prompts)}
+    config = data.fit(encoder, topics=topics)
+    assert config.refinement is not None
+    assert config.refinement.fluency.fluency == 0.2
+    assert config.adaptation is not None and len(config.adaptation.study.trials) == 36
 
 
 def test_refuse_new_questions_swapped_answers_and_unpaired_actions() -> None:
