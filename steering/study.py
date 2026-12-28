@@ -20,6 +20,7 @@ from steering.moments import Profiles
 from steering.monitor import Monitor
 from steering.pulses import Phases, Pulse
 from steering.ranking import Assessment
+from steering.repair import RecoveryTrial
 from steering.reselection import Reselection
 from steering.retuning import Retuning, Split
 from steering.selection import Development, Evaluator
@@ -183,9 +184,9 @@ class Study:
         answers: list[str] = []
         readings: list[list[dict[str, object]]] = []
         with Monitor(root).stage("validation"):
-            reference = self.evaluator.encoder.anchor(
-                tuning.answers(prompts, 1024, None)
-            )
+            raw = tuning.answers(prompts, 1024, None)
+            self.save(root / "validation" / "anchors.json", raw)
+            reference = self.evaluator.encoder.anchor(raw)
             fixed = self.branches.reference
             options = self.controls(
                 current, Option("fixed", fixed.layer, fixed.strength), selected
@@ -220,6 +221,7 @@ class Study:
         data: Development,
         root: Path,
         selected: Option | None = None,
+        recovery: bool = False,
     ) -> None:
         Split(data).validate([])
         with Monitor(root).stage("references"):
@@ -251,6 +253,17 @@ class Study:
         )
         reviews = self.validate(tuning, option, policy, data.confirm, root, selected)
         route = self.route(model, option, learned, reviews, selected)
+        if recovery:
+            trial = RecoveryTrial(model, selected or option)
+            with Monitor(root).stage("recovery_setup"):
+                raw = json.loads(
+                    (root / "validation" / "anchors.json").read_text(encoding="utf-8")
+                )
+                reference = self.evaluator.encoder.anchor(raw)
+            candidates = trial.evaluate(
+                tuning, self.evaluator, reference, data.confirm, root / "recovery"
+            )
+            route = trial.resolve(route, reviews, candidates)
         self.save(root / "decision.json", route)
         print(
             "confirmation",
@@ -269,6 +282,7 @@ def main() -> None:
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--batch", type=int, default=7)
     parser.add_argument("--selected", type=Path)
+    parser.add_argument("--recovery", action="store_true")
     for arg in ("profiles", "plans", "routes", "screen", "confirm", "out"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--exclude", type=Path, nargs="+", required=True)
@@ -315,7 +329,9 @@ def main() -> None:
                 json.dumps(vars(args) | {"revision": model.revision}, default=str)
             ),
         )
-    study.run(tuning, model, old.get(source, target), data, root, selected)
+    study.run(
+        tuning, model, old.get(source, target), data, root, selected, args.recovery
+    )
     decision = json.loads((root / "decision.json").read_text(encoding="utf-8"))
     if key.pair in routes:
         decision["selection"] = routes[key.pair]
