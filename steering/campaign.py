@@ -163,7 +163,7 @@ class RouteBook:
             options[s, t] = Option(**data["routes"][k]["option"])
             config = data["routes"][k].get("recovery")
             if config is not None:
-                if method != "v7" or set(config) - {"stable"} != {
+                if method != "v7" or set(config) - {"stable", "escape"} != {
                     "sustain",
                     "contrast",
                     "release",
@@ -227,11 +227,17 @@ class Campaign:
         if self.routes is not None:
             data["option"] = asdict(self.routes.get(key.source, key.target))
             if (key.source, key.target) in self.routes.recovery:
-                data["recovery"] = asdict(self.routes.recovery[key.source, key.target])
+                recovery = asdict(self.routes.recovery[key.source, key.target])
+                if not recovery["escape"]:
+                    recovery.pop("escape")
+                data["recovery"] = recovery
             if (key.source, key.target) in self.routes.feedback:
                 data["feedback"] = self.routes.feedback[key.source, key.target]
             if (key.source, key.target) in self.routes.forecasts:
-                data["exit"] = asdict(self.routes.forecasts[key.source, key.target])
+                forecast = asdict(self.routes.forecasts[key.source, key.target])
+                if forecast["policy"]["preview"] is None:
+                    forecast["policy"].pop("preview")
+                data["exit"] = forecast
             data["plan"] = hashlib.sha256(self.plans.path(key).read_bytes()).hexdigest()
         if isinstance(self.reference, DiffMean):
             data["diffmean"] = asdict(self.reference)

@@ -8,6 +8,7 @@ from torch.nn.functional import normalize
 
 from steering.adaptive import Correction, Option
 from steering.decoder import Tokens
+from steering.escape import Escape
 from steering.exit_control import ExitController
 from steering.recurrence import Recurrence
 
@@ -76,6 +77,7 @@ class Recovery:
     contrast: float = 0.8
     release: int = 24
     stable: bool = False
+    escape: float = 0.0
 
     def __post_init__(self) -> None:
         if (
@@ -84,6 +86,8 @@ class Recovery:
             or not isinstance(self.release, int)
             or self.release < 0
             or not isinstance(self.stable, bool)
+            or type(self.escape) not in {int, float}
+            or not 0 <= self.escape <= 1
         ):
             raise ValueError("Invalid recovery settings")
 
@@ -173,6 +177,16 @@ class Recovery:
                     history, correction.difference(layer), self.contrast, self.stable
                 )
                 stack.enter_context(memory.attach(decoder.layer(layer).block))
+            if self.escape:
+                layer = max(0, decoder.depth - 3)
+                brake = Escape(self.escape)
+                stack.enter_context(
+                    brake.attach(
+                        decoder.layer(layer).block,
+                        history,
+                        correction.difference(layer),
+                    )
+                )
             if controller is not None and controller.ahead is not None:
                 ahead = controller.ahead
                 axis = correction.difference(ahead.layer(decoder))
