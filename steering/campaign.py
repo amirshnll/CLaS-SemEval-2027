@@ -18,6 +18,8 @@ from steering.effects import EffectModel, Feedback
 from steering.exit_control import ExitController
 from steering.experiment import Settings
 from steering.forecast import Forecast
+from steering.impact import ImpactProbe
+from steering.impact_plan import ImpactPlan
 from steering.moments import Profiles
 from steering.monitor import Monitor
 from steering.recovery import Recovery
@@ -26,6 +28,7 @@ from steering.suite import Pair, Suite
 
 Readings = list[list[dict[str, object]]]
 ExitTrace = list[list[dict[str, float]]]
+ImpactTrace = list[dict[str, object]]
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,7 @@ class Archive:
         recovery: Recovery | None = None,
         recurrences: list[list[int]] | None = None,
         exits: ExitTrace | None = None,
+        impacts: ImpactTrace | None = None,
     ) -> None:
         if (
             len(questions) != len(gains)
@@ -73,6 +77,13 @@ class Archive:
             and (len(recurrences) != len(questions) or readings is not None)
             or exits is not None
             and (len(exits) != len(questions) or recovery is None or method != "v7")
+            or impacts is not None
+            and (
+                len(impacts) != len(questions)
+                or recovery is None
+                or method != "v7"
+                or exits is not None
+            )
             or not questions
         ):
             raise ValueError("Incomplete generation")
@@ -98,6 +109,8 @@ class Archive:
                     proof["recurrences"] = recurrences
                     if exits is not None:
                         proof["exit"] = exits
+                    if impacts is not None:
+                        proof["impact"] = impacts
             else:
                 proof["prefill_multipliers"] = gains
                 proof["feedback"] = readings
@@ -113,8 +126,19 @@ class RouteBook:
     feedback: dict[Pair, dict[str, object]] = field(default_factory=dict)
     recovery: dict[Pair, Recovery] = field(default_factory=dict)
     forecasts: dict[Pair, Forecast] = field(default_factory=dict)
+    impacts: dict[Pair, ImpactPlan] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        for pair, impact in self.impacts.items():
+            if (
+                pair != (impact.identity.source, impact.identity.target)
+                or pair in self.forecasts
+                or self.options.get(pair) != impact.option
+                or self.recovery.get(pair) != impact.recovery
+            ):
+                raise ValueError(
+                    "Impact data requires the same steering and recovery settings"
+                )
         for pair, config in self.recovery.items():
             if pair in self.feedback or pair not in self.options:
                 raise ValueError("Recovery requires one unambiguous steering option")
@@ -161,6 +185,7 @@ class RouteBook:
         policies: dict[Pair, dict[str, object]] = {}
         recovery: dict[Pair, Recovery] = {}
         forecasts: dict[Pair, Forecast] = {}
+        impacts: dict[Pair, ImpactPlan] = {}
         for s, t in pairs:
             k = f"{s}_to_{t}"
             if k not in data["routes"]:
@@ -180,6 +205,11 @@ class RouteBook:
                 }:
                     raise ValueError("Invalid V7 recovery configuration")
                 recovery[s, t] = Recovery(**config)
+            impact = data["routes"][k].get("impact")
+            if impact is not None:
+                if method != "v7" or not isinstance(impact, dict):
+                    raise ValueError("Invalid impact configuration")
+                impacts[s, t] = ImpactPlan.read(impact, model.identity(s, t, precision))
             forecast = data["routes"][k].get("exit")
             if forecast is not None:
                 if method != "v7" or not isinstance(forecast, dict):
@@ -197,7 +227,7 @@ class RouteBook:
                         "Feedback requires the calibrated reference direction"
                     )
                 policies[s, t] = EffectModel.read(policy, torch.device("cpu")).export()
-        return cls(options, policies, recovery, forecasts)
+        return cls(options, policies, recovery, forecasts, impacts)
 
 
 @dataclass(frozen=True)
@@ -236,6 +266,8 @@ class Campaign:
         }
         if self.routes is not None:
             data["option"] = asdict(self.routes.get(key.source, key.target))
+            if (key.source, key.target) in self.routes.impacts:
+                data["impact"] = asdict(self.routes.impacts[key.source, key.target])
             if (key.source, key.target) in self.routes.recovery:
                 recovery = asdict(self.routes.recovery[key.source, key.target])
                 for setting in ("min_matches", "patience", "escape"):
@@ -266,6 +298,7 @@ class Campaign:
         readings: Readings | None = None,
         recurrences: list[list[int]] | None = None,
         exits: ExitTrace | None = None,
+        impacts: ImpactTrace | None = None,
     ) -> tuple[list[str], list[float]]:
         responses: list[str] = []
         multipliers: list[float] = []
@@ -275,7 +308,15 @@ class Campaign:
         forecast = None
         probe = None
         cues = None
+        rule = None
         if self.routes is not None:
+            impact = self.routes.impacts.get((key.source, key.target))
+            if impact is not None:
+                if key != impact.identity or self.method != "v7" or self.limit != 1024:
+                    raise ValueError(
+                        "Impact estimation requires the calibrated generation settings"
+                    )
+                rule = impact.build(self.runtime.device, questions)
             forecast = self.routes.forecasts.get((key.source, key.target))
             if forecast is not None:
                 if key != forecast.identity or self.method != "v7":
@@ -326,9 +367,16 @@ class Campaign:
                         if forecast is not None and probe is not None
                         else None
                     )
+                    gate = None
+                    if rule is not None:
+                        if tokens.content is None:
+                            raise ValueError("Missing question mask")
+                        gate = ImpactProbe(tokens.content, rule)
                     run = recovery.generate(
-                        correction, tokens, option, self.limit, watch
+                        correction, tokens, option, self.limit, watch, probe=gate
                     )
+                    if gate is not None and impacts is not None:
+                        impacts.extend(asdict(item) for item in gate.records())
                     if watch is not None and exits is not None:
                         exits.extend(watch.readings())
                     ids, gains = run.tokens, run.gains
@@ -375,8 +423,13 @@ class Campaign:
                     if self.routes is not None and pair in self.routes.forecasts
                     else None
                 )
+                impacts: ImpactTrace | None = (
+                    []
+                    if self.routes is not None and pair in self.routes.impacts
+                    else None
+                )
                 replies, gains = self.generate(
-                    key, questions, readings, recurrences, exits
+                    key, questions, readings, recurrences, exits, impacts
                 )
                 self.archive.publish(
                     key,
@@ -390,6 +443,7 @@ class Campaign:
                     recovery,
                     recurrences,
                     exits,
+                    impacts,
                 )
                 info = {
                     "pair": key.pair,
