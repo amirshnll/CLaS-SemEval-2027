@@ -8,6 +8,7 @@ from steering.future_guard import Comparison, FutureGuard
 from steering.joint_effect import JointEffect
 from steering.joint_policy import Choice
 from steering.recurrence import Recurrence
+from steering.semantic_policy import SemanticPolicy
 from steering.window import AdaptiveProbe, Window
 
 
@@ -31,6 +32,8 @@ class GuidedProbe(AdaptiveProbe):
         choices: list[Choice],
         guard: FutureGuard,
         target: str,
+        *,
+        policy: SemanticPolicy | None = None,
     ) -> None:
         super().__init__(mask, None)
         if len(choices) != len(mask) or any(
@@ -42,12 +45,16 @@ class GuidedProbe(AdaptiveProbe):
         self.choices = choices
         self.guard = guard
         self.target = target
+        self.policy = policy
+        self.pulse_width = policy.pulse if policy is not None else 0
         self.options = [c.option for c in choices]
         self.reset()
 
     def reset(self) -> None:
         self.attempts: list[list[Attempt]] = [[] for _ in self.choices]
-        self.seen = torch.zeros_like(self.applied)
+        self.semantic_count = torch.zeros_like(self.step)
+        self.next_semantic = torch.zeros_like(self.step)
+        self.lexical_seen = torch.zeros_like(self.applied)
         self.semantic: Tensor | None = None
         self.predictions: dict[int, tuple[tuple[float, ...] | None, bool, bool]] = {}
         self.guard.memory.reset()
@@ -61,16 +68,31 @@ class GuidedProbe(AdaptiveProbe):
         self.semantic = None
         if lag is None or history.step < 64:
             return None
+        limit = self.policy.attempts if self.policy is not None else 1
         eligible = (
             history.active
             & history.lag.eq(0)
             & self.step.eq(0)
-            & ~self.seen
+            & (self.semantic_count < limit)
+            & (self.next_semantic <= history.step)
             & lag.gt(0)
         )
-        self.seen |= eligible
+        self.semantic_count.add_(eligible)
+        if self.policy is not None:
+            self.next_semantic.masked_fill_(
+                eligible, history.step + self.policy.spacing
+            )
         self.semantic = torch.where(eligible, lag, 0)
         return self.semantic
+
+    def candidates(self, ready: Tensor) -> Tensor:
+        first = super().candidates(ready)
+        if self.policy is None:
+            return first
+        available = ~self.lexical_seen
+        if self.semantic is not None:
+            available |= self.semantic.gt(0)
+        return first & available
 
     def periods(self, history: Recurrence) -> Tensor:
         if self.semantic is None:
@@ -113,7 +135,11 @@ class GuidedProbe(AdaptiveProbe):
                 allowed[j] = (
                     score.compliance >= 0.6
                     and score.meaning >= 0.6
-                    and min(score.fluency, score.relevance) >= 0.25
+                    and (
+                        score.relevance >= 0.35
+                        if self.policy is not None
+                        else min(score.fluency, score.relevance) >= 0.25
+                    )
                 )
                 self.predictions[i] = (None, False, allowed[j])
             else:
@@ -138,7 +164,10 @@ class GuidedProbe(AdaptiveProbe):
                 review = self.guard.compare(
                     i, history.step, history.tokens[i], forecast
                 )
-                good = review.allows(forecast, self.target, semantic=semantic)
+                if semantic and self.policy is not None:
+                    good = self.policy.allows(review, forecast, self.target)
+                else:
+                    good = review.allows(forecast, self.target, semantic=semantic)
             effects, supported, approved = self.predictions[i]
             self.attempts[i].append(
                 Attempt(
@@ -159,12 +188,18 @@ class GuidedProbe(AdaptiveProbe):
         self, first: Tensor, step: int, values: Tensor, accepted: Tensor
     ) -> None:
         super().record(first, step, values, accepted)
-        if self.semantic is not None:
+        if self.policy is not None:
+            literal = first if self.semantic is None else first & self.semantic.eq(0)
+            self.lexical_seen |= literal
+            rejected = first & ~self.applied
+        elif self.semantic is not None:
             rejected = first & self.semantic.gt(0) & ~self.applied
-            self.step[rejected] = 0
-            self.features[rejected] = 0.0
-            for i in rejected.nonzero().flatten().tolist():
-                self.forecasts.pop(i, None)
+        else:
+            return
+        self.step[rejected] = 0
+        self.features[rejected] = 0.0
+        for i in rejected.nonzero().flatten().tolist():
+            self.forecasts.pop(i, None)
 
     def receipts(self) -> list[dict[str, object]]:
         return [

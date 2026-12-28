@@ -55,6 +55,7 @@ class FutureGuard:
     detector: Detector
     questions: list[str]
     vectors: Tensor
+    full_window: bool = False
 
     def __post_init__(self) -> None:
         if len(self.questions) != self.memory.batch or len(self.vectors) != len(
@@ -68,7 +69,9 @@ class FutureGuard:
     ) -> Comparison:
         paths = (forecast.control.tokens, forecast.treatment.tokens)
         span = self.memory.span
-        length = min(span, *(len(ids) for ids in paths))
+        length = min(len(ids) for ids in paths)
+        if not self.full_window:
+            length = min(span, length)
         shared = prefix[-(span - length) :] if length < span else prefix[:0]
         suffixes = torch.stack([prefix.new_tensor(ids[:length]) for ids in paths])
         windows = torch.cat((shared.expand(2, -1), suffixes), 1)

@@ -126,6 +126,9 @@ class ImpactProbe:
         self.step[first] = step
         self.features[first] = values
 
+    def candidates(self, ready: Tensor) -> Tensor:
+        return ready & self.step.eq(0)
+
     def select(
         self,
         history: Recurrence,
@@ -139,7 +142,7 @@ class ImpactProbe:
     ) -> Tensor:
         if self.anchor is None:
             raise ValueError("Missing prompt activations")
-        first = ready & self.step.eq(0)
+        first = self.candidates(ready)
         if first.any():
             original = current[first].float()
             candidate = proposal[first].float()
