@@ -7,6 +7,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn.functional import normalize
 
+from steering.impact import ImpactProbe
 from steering.recurrence import Recurrence
 
 
@@ -39,7 +40,11 @@ class Escape:
 
     @contextmanager
     def attach(
-        self, block: nn.Module, history: Recurrence, axis: Tensor
+        self,
+        block: nn.Module,
+        history: Recurrence,
+        axis: Tensor,
+        probe: ImpactProbe | None = None,
     ) -> Iterator[None]:
         rows = torch.arange(len(history.active), device=axis.device)
         capacity = max(history.horizon, history.span + 1)
@@ -53,6 +58,8 @@ class Escape:
             module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
         ) -> Tensor:
             if not history.step:
+                if probe is not None:
+                    probe.begin(output)
                 if self.patience:
                     anchor.copy_(output[:, -1])
                 return output
@@ -82,6 +89,10 @@ class Escape:
             ready = streak >= (self.patience or 6)
             if self.min_matches:
                 ready &= matches >= self.min_matches
+            if probe is not None:
+                ready = probe.select(
+                    history, ready, streak, matches, x, adjusted, past, axis
+                )
             return torch.where(ready[:, None, None], adjusted[:, None], output)
 
         with block.register_forward_hook(edit):

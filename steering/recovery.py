@@ -10,6 +10,7 @@ from steering.adaptive import Correction, Option
 from steering.decoder import Tokens
 from steering.escape import Escape
 from steering.exit_control import ExitController
+from steering.impact import ImpactProbe
 from steering.recurrence import Recurrence
 
 
@@ -140,7 +141,10 @@ class Recovery:
         option: Option,
         limit: int,
         controller: ExitController | None = None,
+        probe: ImpactProbe | None = None,
     ) -> Generation:
+        if probe is not None and not self.escape:
+            raise ValueError("Impact prediction requires a repetition intervention")
         if controller is not None and not controller.policy.supports(option.method):
             raise ValueError(
                 "Expected continuous steering or a multi-token base forecast"
@@ -196,6 +200,7 @@ class Recovery:
                         decoder.layer(layer).block,
                         history,
                         correction.difference(layer),
+                        probe,
                     )
                 )
             if controller is not None and controller.ahead is not None:
