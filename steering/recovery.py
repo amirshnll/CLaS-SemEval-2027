@@ -51,6 +51,8 @@ class Memory:
         energy = component.square().sum(1).clamp_min(1e-8)
         shared = ((component * current).sum(1) / energy).clamp(0, 1)
         weight = torch.where(short, scale, self.contrast * shared)
+        if history.watch is not None:
+            weight = torch.where(history.watch.enabled, weight, self.contrast)
         return weight[:, None] * component
 
     @contextmanager
@@ -201,6 +203,7 @@ class Recovery:
         *,
         choices: Sequence[Option] | None = None,
         feedback: TokenControl | None = None,
+        repetition_risk: Tensor | None = None,
     ) -> Generation:
         if feedback is not None and (
             controller is not None or option.method not in {"stream", "fixed"}
@@ -226,6 +229,8 @@ class Recovery:
             set(eos if isinstance(eos, list) else [eos]) if eos is not None else set()
         )
         history = self.history(len(batch.ids), runtime.device, stops, controller)
+        if repetition_risk is not None:
+            history.monitor(repetition_risk)
         gains = torch.ones(len(batch.ids), device=runtime.device)
         updates: dict[int, Tensor] = {}
         if choices is not None:

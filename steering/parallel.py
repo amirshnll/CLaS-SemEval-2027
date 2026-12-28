@@ -73,6 +73,8 @@ class FluentRecovery(Recovery):
             return base
         recent = torch.stack(history.matches[-96:]).count_nonzero(0)
         pressure: Tensor = ((recent - 2) / 6).clamp(0, 1)
+        if history.watch is not None:
+            pressure = pressure.masked_fill(~history.watch.enabled, 0.0)
         return torch.lerp(base, base * 0.2, pressure)
 
 
@@ -139,6 +141,12 @@ class Parallel:
             self.runtime, self.profiles, tuple(q.pair for q in prompts)
         )
         recovery = self.policy(self.portfolio.model, self.fluency)
+        risk = None
+        if recovery.short_cycles:
+            estimates = (
+                [f.repetition for f in forecasts] if forecasts else [0.0] * len(prompts)
+            )
+            risk = torch.tensor(estimates, device=self.runtime.device)
         run = recovery.generate(
             directions,
             batch,
@@ -147,6 +155,7 @@ class Parallel:
             probe=gate,
             choices=gate.options,
             feedback=feedback,
+            repetition_risk=risk,
         )
         traces = gate.receipts()
         if feedback is not None:

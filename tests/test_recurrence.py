@@ -5,6 +5,49 @@ from torch import nn
 from steering.recurrence import Recurrence
 
 
+def test_watch_requires_either_high_initial_risk_or_recent_repetitions_per_answer() -> (
+    None
+):
+    from steering.recurrence import CycleWatch
+
+    watch = CycleWatch.start(torch.tensor([0.5, 0.3, 0.2]))
+    assert watch.enabled.tolist() == [True, False, False]
+    matches = [torch.tensor([0, 24, 0]) for _ in range(7)]
+    for i in range(len(matches)):
+        watch.observe(matches[: i + 1])
+    assert watch.enabled.tolist() == [True, False, False]
+    rows = torch.tensor([1, 1, 2])
+    fork = watch.fork(rows)
+    fork.observe([v[rows] for v in matches] + [torch.tensor([24, 0, 2])])
+    assert fork.enabled.tolist() == [True, False, True]
+    assert watch.enabled.tolist() == [True, False, False]
+    for _ in range(32):
+        matches.append(torch.zeros(3, dtype=torch.long))
+        watch.observe(matches)
+    assert not watch.recent.any()
+    assert watch.enabled.tolist() == [True, False, False]
+    with pytest.raises(ValueError):
+        CycleWatch.start(torch.tensor([float("nan")]))
+
+
+def test_watch_survives_prefill_and_does_not_share_mutable_state_with_forecasts() -> (
+    None
+):
+    history = Recurrence(2, torch.device("cpu"), {0}, early=True)
+    history.monitor(torch.tensor([0.1, 0.8]))
+    with history.track(nn.Embedding(16, 3)):
+        assert history.watch is not None
+        assert history.watch.enabled.tolist() == [False, True]
+        branch = history.fork(torch.tensor([0, 1]))
+        for i in range(6):
+            branch.observe(torch.tensor([2, i + 1]))
+        assert branch.watch is not None
+        assert branch.watch.enabled.tolist() == [True, True]
+        assert history.watch.enabled.tolist() == [False, True]
+    with pytest.raises(ValueError):
+        history.monitor(torch.ones(1))
+
+
 def observe(history: Recurrence, ids: list[int]) -> list[int]:
     return [int(history.observe(torch.tensor([token])).item()) for token in ids]
 

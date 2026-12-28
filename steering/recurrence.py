@@ -1,9 +1,43 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from copy import copy
+from dataclasses import dataclass
+from typing import ClassVar
 
 import torch
 from torch import Tensor, nn
+
+
+@dataclass(frozen=True)
+class CycleWatch:
+    initial: Tensor
+    enabled: Tensor
+    recent: Tensor
+    window: ClassVar[int] = 32
+
+    @classmethod
+    def start(cls, risk: Tensor) -> "CycleWatch":
+        if risk.ndim != 1 or not risk.numel() or not ((risk >= 0) & (risk <= 1)).all():
+            raise ValueError(
+                "Expected finite repetition estimates between zero and one"
+            )
+        initial = risk.ge(0.5)
+        return cls(initial, initial.clone(), torch.zeros_like(risk, dtype=torch.long))
+
+    def reset(self) -> None:
+        self.enabled.copy_(self.initial)
+        self.recent.zero_()
+
+    def observe(self, matches: list[Tensor]) -> None:
+        lag = matches[-1]
+        self.recent.add_(lag.gt(0))
+        if len(matches) > self.window:
+            self.recent.sub_(matches[-self.window - 1].gt(0).long())
+        short = lag.gt(0) & lag.le(4)
+        self.enabled.logical_or_(short | self.recent.ge(8))
+
+    def fork(self, rows: Tensor) -> "CycleWatch":
+        return CycleWatch(self.initial[rows], self.enabled[rows], self.recent[rows])
 
 
 class Recurrence:
@@ -29,9 +63,24 @@ class Recurrence:
             (batch, span + horizon), dtype=torch.long, device=device
         )
         self.stops = torch.tensor(sorted(stops), dtype=torch.long, device=device)
+        self.watch: CycleWatch | None = None
         self.reset()
 
+    def monitor(self, risk: Tensor) -> None:
+        if (
+            self.step
+            or not self.early
+            or risk.shape != self.active.shape
+            or risk.device != self.active.device
+        ):
+            raise ValueError(
+                "Supply one repetition estimate per response before decoding"
+            )
+        self.watch = CycleWatch.start(risk)
+
     def reset(self) -> None:
+        if self.watch is not None:
+            self.watch.reset()
         self.tokens.fill_(-1)
         self.active = torch.ones(
             len(self.tokens), dtype=torch.bool, device=self.tokens.device
@@ -63,12 +112,16 @@ class Recurrence:
         if self.step > self.span or self.early:
             self.last = torch.where(self.lag > 0, self.step, self.last)
         self.matches.append(self.lag)
+        if self.watch is not None:
+            self.watch.observe(self.matches)
         return self.lag
 
     def fork(self, rows: Tensor) -> "Recurrence":
         if rows.ndim != 1 or rows.dtype != torch.long or not rows.numel():
             raise ValueError("Expected a nonempty selection of response indices")
         branch = copy(self)
+        if self.watch is not None:
+            branch.watch = self.watch.fork(rows)
         branch.tokens = self.tokens.index_select(0, rows)
         branch.active = self.active.index_select(0, rows)
         branch.lag = self.lag.index_select(0, rows)
