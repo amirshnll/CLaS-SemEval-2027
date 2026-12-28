@@ -1,11 +1,14 @@
 import argparse
 import json
+from collections import Counter
 from dataclasses import asdict, dataclass
 from math import isclose, isfinite
 from pathlib import Path
 from statistics import fmean, median, pstdev
 
-from steering.effects import Feedback
+import torch
+
+from steering.effects import EffectModel, Feedback
 from steering.meaning import Fidelity
 from steering.monitor import Monitor
 from steering.ranking import Assessment
@@ -260,13 +263,59 @@ class PulseAudit:
         )
 
 
+@dataclass(frozen=True)
+class FeedbackAudit:
+    model: EffectModel
+
+    def explain(
+        self, readings: list[list[dict[str, object]]]
+    ) -> dict[str, dict[str, int]]:
+        live = [
+            r for question in readings for r in question if r["step"] in Feedback.steps
+        ]
+        if not live:
+            return {"0.5": {}, "1.5": {}}
+        states = torch.tensor(
+            [r["features"] for r in live],
+            dtype=torch.float32,
+            device=self.model.center.device,
+        )
+        if states.shape != (len(live), 5) or not torch.isfinite(states).all():
+            raise ValueError("Invalid recorded feedback features")
+        forecast = self.model.predict(states)
+        if forecast.choose().tolist() != [r["scale"] for r in live]:
+            raise ValueError("Feedback does not match the recorded actions")
+        reasons = forecast.reasons()
+        return {
+            "0.5": dict(Counter(left for left, _ in reasons)),
+            "1.5": dict(Counter(right for _, right in reasons)),
+        }
+
+    @classmethod
+    def export(cls, study: Path, validation: Path, destination: Path) -> None:
+        values = json.loads((study / "parameters.json").read_text(encoding="utf-8"))
+        audit = cls(EffectModel.read(values, torch.device("cpu")))
+        data = json.loads(
+            (validation / "validation" / "feedback.json").read_text(encoding="utf-8")
+        )
+        if len(data["readings"]) != len(data["answers"]):
+            raise ValueError("Missing validation traces")
+        report = audit.explain(data["readings"])
+        destination.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--study", required=True, type=Path)
+    parser.add_argument("--validation", type=Path)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     with Monitor(args.out).stage("interpretation"):
         PulseAudit.export(args.study, args.out / "effects.json")
+        if args.validation is not None:
+            FeedbackAudit.export(
+                args.study, args.validation, args.out / "feedback.json"
+            )
 
 
 if __name__ == "__main__":

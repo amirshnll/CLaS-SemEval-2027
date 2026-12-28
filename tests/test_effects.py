@@ -47,3 +47,37 @@ def test_fitting_rejects_nonfinite_or_insufficient_paired_outcomes() -> None:
         EffectModel.fit(data)
     with pytest.raises(ValueError):
         EffectModel.read({"center": []}, torch.device("cpu"))
+
+
+def test_explanations_distinguish_abstention_from_a_weaker_second_choice() -> None:
+    data = sample()
+    model = EffectModel.fit(data)
+    states = data.states[[0, -1]]
+    forecast = model.predict(torch.cat((states, states + 10)))
+    assert forecast.reasons() == [
+        ("selected", "small_gain"),
+        ("small_gain", "selected"),
+        ("outside_support", "outside_support"),
+        ("outside_support", "outside_support"),
+    ]
+    assert forecast.choose().tolist() == [0.5, 1.5, 1.0, 1.0]
+    data.effects[:, 0, 0] = 0.6
+    data.effects[:, 1, 0] = 0.8
+    assert EffectModel.fit(data).predict(states[:1]).reasons() == [
+        ("lower_gain", "selected")
+    ]
+
+
+def test_feedback_explains_each_blocked_action_without_changing_the_policy() -> None:
+    data = sample()
+    data.effects[:, :, 0] = 0.6
+    data.effects[:, 0, 1] = -0.5
+    data.effects[:, 1, 2] = 0.5
+    blocked = EffectModel.fit(data).predict(data.states[:1])
+    assert blocked.reasons() == [("meaning", "repetition")]
+    assert blocked.choose().item() == 1.0
+    data.effects[:, :, 1:] = 0
+    uncertain = EffectModel.fit(data)
+    uncertain.error.fill_(0.7)
+    assert uncertain.predict(data.states[:1]).reasons() == [("uncertain", "uncertain")]
+    assert uncertain.multipliers(data.states[:1]).item() == 1.0

@@ -9,6 +9,54 @@ from steering.policy import Policy
 
 
 @dataclass(frozen=True)
+class Forecast:
+    effects: Tensor
+    error: Tensor
+    supported: Tensor
+    tolerance: ClassVar[float] = 0.03
+
+    def choose(self) -> Tensor:
+        gain, meaning, repeat = self.effects.unbind(-1)
+        safe = (
+            (meaning >= -self.tolerance) & (repeat <= self.tolerance) & self.supported
+        )
+        advantage = (gain - self.error).masked_fill(~safe, -torch.inf)
+        best, index = advantage.max(1)
+        return torch.where(
+            best > self.tolerance, index.float() + 0.5, torch.ones_like(best)
+        )
+
+    def reasons(self) -> list[tuple[str, str]]:
+        gain, meaning, repeat = self.effects.unbind(-1)
+        selected = self.choose()[:, None] == gain.new_tensor([0.5, 1.5])
+        masks = torch.stack(
+            (
+                ~self.supported.expand_as(gain),
+                meaning < -self.tolerance,
+                repeat > self.tolerance,
+                gain <= self.tolerance,
+                gain - self.error <= self.tolerance,
+                selected,
+                torch.ones_like(selected),
+            ),
+            dim=-1,
+        )
+        reasons = (
+            "outside_support",
+            "meaning",
+            "repetition",
+            "small_gain",
+            "uncertain",
+            "selected",
+            "lower_gain",
+        )
+        return [
+            (reasons[left], reasons[right])
+            for left, right in masks.int().argmax(-1).tolist()
+        ]
+
+
+@dataclass(frozen=True)
 class EffectModel:
     center: Tensor
     scale: Tensor
@@ -55,16 +103,13 @@ class EffectModel:
         error = residual[:, :, 0].square().mean(0).sqrt()
         return cls(center, scale, weights, error)
 
-    def multipliers(self, states: Tensor) -> Tensor:
+    def predict(self, states: Tensor) -> Forecast:
         z = (states.float() - self.center) / self.scale
         effects = (self.design(z) @ self.weights).reshape(-1, 2, 3)
-        gain, meaning, repeat = effects.unbind(-1)
-        safe = (
-            (meaning >= -0.03) & (repeat <= 0.03) & (z.abs().amax(1, keepdim=True) <= 3)
-        )
-        advantage = (gain - self.error).masked_fill(~safe, -torch.inf)
-        best, index = advantage.max(1)
-        return torch.where(best > 0.03, index.float() + 0.5, torch.ones_like(best))
+        return Forecast(effects, self.error, z.abs().amax(1, keepdim=True) <= 3)
+
+    def multipliers(self, states: Tensor) -> Tensor:
+        return self.predict(states).choose()
 
     def export(self) -> dict[str, object]:
         return {

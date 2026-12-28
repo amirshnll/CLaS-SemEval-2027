@@ -97,3 +97,26 @@ def test_matching_respects_the_other_language_margin_and_excludes_risk_ties() ->
     for i in range(3):
         rows[i] = replace(rows[i], readings={16: Reading(0.1, 0.5, 0.0, 0.7, 0.2)})
     assert not PulseAudit(16).contrast(rows).matches
+
+
+def test_audit_replays_live_feedback_steps_and_rejects_changed_settings() -> None:
+    from steering.effects import EffectModel
+    from steering.interpretation import FeedbackAudit
+    from tests.test_effects import sample
+
+    data = sample()
+    audit = FeedbackAudit(EffectModel.fit(data))
+    readings: list[list[dict[str, object]]] = [
+        [
+            {"step": 0, "scale": 1.0},
+            {"step": 16, "features": data.states[0].tolist(), "scale": 0.5},
+        ],
+        [{"step": 64, "features": data.states[-1].tolist(), "scale": 1.5}],
+        [{"step": 0, "scale": 1.0}],
+    ]
+    counts = audit.explain(readings)
+    assert counts["0.5"] == {"selected": 1, "small_gain": 1}
+    assert counts["1.5"] == {"selected": 1, "small_gain": 1}
+    readings[0][-1]["scale"] = 1.0
+    with pytest.raises(ValueError):
+        audit.explain(readings)
