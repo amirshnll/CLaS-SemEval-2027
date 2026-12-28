@@ -7,6 +7,7 @@ import torch
 from steering.adaptive import Option
 from steering.competition import Model
 from steering.impact import ImpactProbe
+from steering.joint_effect import Adaptation
 from steering.recovery import Recovery
 from steering.response_effect import Observation, ResponseEffect
 from steering.store import Identity
@@ -20,6 +21,7 @@ class ImpactPlan:
     questions: tuple[str, ...]
     rows: tuple[Observation, ...]
     horizon: int = 0
+    adaptation: Adaptation | None = None
     forecast_minimum: ClassVar[int] = 300
 
     def __post_init__(self) -> None:
@@ -42,6 +44,10 @@ class ImpactPlan:
         ):
             raise ValueError("Invalid training population or intervention")
         ResponseEffect.fit(self.rows)
+        if self.adaptation is not None:
+            if self.horizon != 8:
+                raise ValueError("Adaptive horizons start at eight tokens")
+            self.adaptation.validate(self.option, self.questions, self.rows)
 
     def build(self, device: torch.device, questions: list[str]) -> ResponseEffect:
         ids = [Observation.fingerprint(q) for q in questions]
@@ -85,6 +91,9 @@ class ImpactPlan:
                 tuple(population),
                 rows,
                 horizon,
+                Adaptation.read(record["adaptation"])
+                if record.get("adaptation") is not None
+                else None,
             )
         except (KeyError, TypeError) as error:
             raise ValueError("Malformed impact parameters") from error
