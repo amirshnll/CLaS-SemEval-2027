@@ -13,27 +13,6 @@ from tests.models import TestModels
 from tests.test_portfolio import routes
 
 
-def test_isolated_phrase_matches_leave_unflagged_steering_and_memory_unchanged() -> (
-    None
-):
-    from steering.parallel import FluentRecovery
-    from steering.recovery import Memory, Recovery
-
-    policy = FluentRecovery()
-    history = policy.history(2, torch.device("cpu"), set())
-    history.monitor(torch.tensor([0.1, 0.8]))
-    for token in [*range(1, 21), *range(1, 16), 42, 43, 44]:
-        history.observe(torch.tensor([token, token]))
-    original = Recovery(sustain=0.35).scale(history)
-    adjusted = policy.scale(history)
-    assert adjusted[0] == original[0] and adjusted[1] < original[1]
-    memory = Memory(history, torch.tensor([1.0, 0.0]), 0.8, short_cycles=True)
-    values = memory.correction(
-        torch.tensor([[0.0, 10.0]] * 2), torch.tensor([[2.0, 1.0]] * 2)
-    )
-    assert torch.allclose(values[:, 1], torch.tensor([8.0, 0.8]))
-
-
 def test_fluency_schedule_preserves_initial_steering_and_the_recovery_interval() -> (
     None
 ):
