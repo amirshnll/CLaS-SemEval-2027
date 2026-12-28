@@ -9,10 +9,12 @@ class SemanticPolicy:
     attempts: int = 3
     spacing: int = 48
     pulse: int = 4
+    continuity: bool = False
 
     def __post_init__(self) -> None:
         if (
-            type(self.attempts) is not int
+            type(self.continuity) is not bool
+            or type(self.attempts) is not int
             or not 1 <= self.attempts <= 5
             or type(self.spacing) is not int
             or not 32 <= self.spacing <= 256

@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass
 import torch
 from torch import Tensor
 
+from steering.continuity import Continuity
 from steering.counterfactual import Forecast
 from steering.future_guard import Comparison, FutureGuard
 from steering.joint_effect import JointEffect
@@ -164,7 +165,11 @@ class GuidedProbe(AdaptiveProbe):
                 review = self.guard.compare(
                     i, history.step, history.tokens[i], forecast
                 )
-                if semantic and self.policy is not None:
+                if self.policy is not None and self.policy.continuity:
+                    good = Continuity(tuple(history.tokens[i].tolist())).allows(
+                        review, forecast, self.target, semantic=semantic
+                    )
+                elif semantic and self.policy is not None:
                     good = self.policy.allows(review, forecast, self.target)
                 else:
                     good = review.allows(forecast, self.target, semantic=semantic)
