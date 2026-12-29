@@ -44,7 +44,7 @@ def test_fixed_diffmean_ignores_question_gain_and_matches_the_reference() -> Non
     assert gains.tolist() == [1.0, 1.0]
 
 
-def test_shortlist_includes_v6_fixed_and_the_best_alternative() -> None:
+def test_shortlist_includes_routed_fixed_and_the_best_alternative() -> None:
     base = Option("base", 16, 1.0)
     alternative = Option("stream", 16, 3.5)
     fixed = Option("fixed", 20, 5.0)
