@@ -54,6 +54,7 @@ class SemanticMemory:
         self.encoder = encoder
         self.batch = batch
         self.threshold = threshold
+        self.cutoff = float(torch.tensor(threshold, dtype=torch.float32, device="cpu"))
         self.corroborate = corroborate
         self.compact = compact
         if regulator is not None and (not compact or len(regulator.targets) != batch):
@@ -84,6 +85,36 @@ class SemanticMemory:
         self.cache = {t: self.cache[t] for t in texts}
         return torch.stack([self.cache[t] for t in texts])
 
+    def _confirmed(self, eligible: list[Passage], scores: list[float]) -> bool:
+        if not self.corroborate or len(eligible) < 2:
+            return False
+        supported = {
+            item.words
+            for item, score in zip(eligible, scores, strict=True)
+            if score >= self.threshold - 0.015
+        }
+        return len(supported) >= 2
+
+    def _resolve(
+        self, step: int, candidates: dict[int, list[Passage]], groups: list[Tensor]
+    ) -> list[int]:
+        lags = [0] * self.batch
+        if not groups:
+            return lags
+        readings: list[float] = torch.cat(groups).tolist()
+        start = 0
+        for row, eligible in candidates.items():
+            end = start + len(eligible)
+            scores = readings[start:end]
+            start = end
+            index = max(range(len(scores)), key=scores.__getitem__)
+            similarity = scores[index]
+            if similarity >= self.cutoff or self._confirmed(eligible, scores):
+                lag = step - eligible[index].step
+                lags[row] = lag
+                self.events[row].append(SemanticEcho(step, lag, similarity))
+        return lags
+
     @torch.inference_mode()
     def scan(self, history: Recurrence) -> Tensor | None:
         if not history.step or history.step % self.span:
@@ -98,7 +129,8 @@ class SemanticMemory:
         tokens = history.tokens[:, -self.span :]
         texts = self.runtime.decode(tokens if len(rows) == self.batch else tokens[rows])
         vectors = self._vectors(texts)
-        lags = [0] * self.batch
+        candidates: dict[int, list[Passage]] = {}
+        groups: list[Tensor] = []
         for i, text, vector in zip(rows, texts, vectors, strict=True):
             if not active[i]:
                 continue
@@ -113,22 +145,9 @@ class SemanticMemory:
             eligible = [item for item in previous if current.comparable(item)]
             if not eligible:
                 continue
-            scores = torch.stack([item.vector for item in eligible]) @ vector
-            similarity, index = scores.max(0)
-            confirmed = False
-            if self.corroborate and len(eligible) >= 2:
-                supported = {
-                    item.words
-                    for item, score in zip(eligible, scores.tolist(), strict=True)
-                    if score >= self.threshold - 0.015
-                }
-                confirmed = len(supported) >= 2
-            if similarity >= self.threshold or confirmed:
-                lag = current.step - eligible[int(index)].step
-                lags[i] = lag
-                self.events[i].append(
-                    SemanticEcho(history.step, lag, float(similarity))
-                )
+            candidates[i] = eligible
+            groups.append(torch.stack([item.vector for item in eligible]) @ vector)
+        lags = self._resolve(history.step, candidates, groups)
         if self.regulator is not None:
             self.regulator.observe(history, rows, texts, vectors, lags, self.span)
         return history.lag.new_tensor(lags) if any(lags) else None
