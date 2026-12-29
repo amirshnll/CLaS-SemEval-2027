@@ -10,6 +10,8 @@ from steering.answer_model import AnswerModel, AnswerSample
 from steering.channels import Atlas
 from steering.competition import Model, Submission, Track
 from steering.decoder import Precision, Runtime
+from steering.echo_policy import EchoPolicy
+from steering.echo_training import EchoBank
 from steering.language import Detector
 from steering.meaning import Encoder
 from steering.moments import Profiles
@@ -34,7 +36,7 @@ class Deployment:
     ) -> None:
         method = "v9" if self.runner.atlas is not None else "v8"
         if self.runner.boundary:
-            method = "v9.1"
+            method = "v9.2" if self.runner.echo is not None else "v9.1"
         submission = Submission(out, track, self.runner.portfolio.model.value, method)
         monitor = Monitor(reports)
         questions: dict[tuple[str, str], list[str]] = {
@@ -79,6 +81,7 @@ class Deployment:
         fluency: bool = False,
         self_correcting: bool = False,
         boundary: bool = False,
+        echo_path: Path | None = None,
     ) -> None:
         root = reports / f"adaptive_{time_ns()}"
         with Monitor(root).stage("load"):
@@ -95,6 +98,11 @@ class Deployment:
             if set(schedule.pairs) - set(base.evidence).intersection(predictor.pairs):
                 raise ValueError("Bundle does not cover the requested language pairs")
             transfer = KnowledgeTransfer.fit(base, profiles)
+            echo = (
+                EchoPolicy(EchoBank.load(echo_path, precision, device))
+                if echo_path is not None
+                else None
+            )
             settings = {
                 "model": model.value,
                 "precision": precision.value,
@@ -105,6 +113,15 @@ class Deployment:
                 "fluency": fluency,
                 "self_correcting": self_correcting,
                 "llama_boundary": boundary,
+                "echo": {
+                    "target": echo.bank.target,
+                    "layer": echo.layer,
+                    "strength": echo.strength,
+                    "answers": echo.bank.answers,
+                    "matches": echo.bank.matches,
+                }
+                if echo is not None
+                else None,
                 "recovery": asdict(Parallel.policy(model, fluency)),
                 "links": {
                     f"{s}_to_{t}": asdict(link)
@@ -125,6 +142,7 @@ class Deployment:
                 fluency=fluency,
                 atlas=Atlas.rank(profiles, 64) if self_correcting else None,
                 boundary=boundary,
+                echo=echo,
             )
         cls(runner).publish(schedule, track, out, root, batch, limit)
 

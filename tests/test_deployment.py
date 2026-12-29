@@ -11,6 +11,35 @@ from steering.deployment import Deployment
 from steering.parallel import Responses, Schedule
 
 
+def test_learned_echo_control_is_opt_in_and_requires_llama_boundary_generation() -> (
+    None
+):
+    args = [
+        "generate",
+        "--track",
+        "t2",
+        "--questions-dir",
+        "questions",
+        "--adaptive-dir",
+        "bundle",
+        "--out",
+        "answers",
+        "--model",
+        Model.LLAMA.value,
+        "--llama-fluency",
+        "--self-correcting",
+    ]
+    echo = ["--llama-echo", "sw/echo.safetensors"]
+    with patch.object(Deployment, "run") as run:
+        with pytest.raises(ValueError, match="boundary"):
+            Command.parse([*args, *echo]).run()
+        run.assert_not_called()
+        Command.parse([*args, "--llama-boundary"]).run()
+        assert run.call_args.kwargs["echo_path"] is None
+        Command.parse([*args, "--llama-boundary", *echo]).run()
+        assert run.call_args.kwargs["echo_path"] == Path("sw/echo.safetensors")
+
+
 def test_llama_boundary_generation_requires_both_adaptive_controls() -> None:
     args = [
         "generate",
@@ -40,13 +69,15 @@ def test_llama_boundary_generation_requires_both_adaptive_controls() -> None:
         assert run.call_args.kwargs["boundary"] is True
 
 
-@pytest.mark.parametrize("enabled,method", [(False, "v9"), (True, "v9.1")])
+@pytest.mark.parametrize(
+    "enabled,method", [(False, "v9"), (True, "v9.1"), (True, "v9.2")]
+)
 def test_boundary_runs_are_identified_without_changing_answers(
     tmp_path: Path, enabled: bool, method: str
 ) -> None:
     (tmp_path / "de.txt").write_text("Frage\n")
     schedule = Schedule(Corpus(tmp_path), [("de", "sw")])
-    runner = Mock(boundary=enabled)
+    runner = Mock(boundary=enabled, echo=Mock() if method == "v9.2" else None)
     runner.portfolio.model = Model.LLAMA
     runner.generate.return_value = Responses(
         [" Habari "], [{"boundary_applied": enabled}], torch.ones(1, 3)

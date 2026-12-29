@@ -54,6 +54,7 @@ class Command:
     llama_fluency: bool = False
     self_correcting: bool = False
     llama_boundary: bool = False
+    llama_echo: Path | None = None
 
     @classmethod
     def parse(cls, args: Sequence[str] | None = None) -> "Command":
@@ -114,6 +115,12 @@ class Command:
                 sub.add_argument("--questions-dir", type=Path, required=True)
                 sub.add_argument("--adaptive-dir", type=Path)
                 sub.add_argument(
+                    "--llama-echo",
+                    type=Path,
+                    metavar="BANK",
+                    help="Apply a learned repetition contrast for its target language with --llama-boundary",
+                )
+                sub.add_argument(
                     "--llama-boundary",
                     action="store_true",
                     help="Check uncertain openings and steer from the assistant header with --llama-fluency and --self-correcting",
@@ -152,6 +159,8 @@ class Command:
             self.model, self.precision, Track(self.track, self.t3_target), self.batch
         )
         settings.validate_limit(self.limit)
+        if self.llama_echo is not None and not self.llama_boundary:
+            raise ValueError("Llama echo control requires --llama-boundary")
         if self.llama_boundary and not (
             self.llama_fluency
             and self.self_correcting
@@ -186,6 +195,7 @@ class Command:
                 fluency=self.llama_fluency,
                 self_correcting=self.self_correcting,
                 boundary=self.llama_boundary,
+                echo_path=self.llama_echo,
             )
             return
         keys = [self.model.identity(s, t, self.precision) for s, t in self.pairs()]
