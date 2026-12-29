@@ -14,6 +14,7 @@ from steering.escape import Escape, EscapeState
 from steering.exit_control import ExitController
 from steering.impact import ImpactProbe
 from steering.neurons import NeuronSteering
+from steering.phrase_guard import PhraseGuard
 from steering.recurrence import Recurrence
 from steering.token_control import TokenControl
 
@@ -39,6 +40,7 @@ class Memory:
     contrast: float
     stable: bool = False
     short_cycles: bool = False
+    phrases: PhraseGuard | None = None
 
     def correction(self, component: Tensor, current: Tensor) -> Tensor:
         history = self.history
@@ -79,11 +81,23 @@ class Memory:
             if output.shape != (len(indices), 1, direction.size(-1)):
                 raise ValueError("Expected one cached state per response")
             x = output[:, 0].float()
-            past = buffer[(history.step - history.lag) % capacity, indices]
+            delay = self.phrases.delays(history) if self.phrases is not None else None
+            lag = (
+                history.lag
+                if delay is None
+                else torch.where(delay > 0, delay, history.lag)
+            )
+            past = buffer[(history.step - lag) % capacity, indices]
             buffer[history.step % capacity].copy_(x)
             deviation = past - average
             component = Escape.perpendicular(deviation, direction)
             correction = self.correction(component, x - average)
+            if self.phrases is not None and delay is not None:
+                correction = torch.where(
+                    (delay > 0)[:, None],
+                    self.phrases.correction(component, x - average),
+                    correction,
+                )
             if self.stable:
                 clear = (history.step - history.last > history.span) & history.active
                 counts.add_(clear.float())
@@ -95,7 +109,7 @@ class Memory:
                 average.lerp_(x, 1 / min(64, history.step))
             adjusted = x - correction
             return torch.where(
-                (history.lag > 0)[:, None, None],
+                (lag > 0)[:, None, None],
                 adjusted[:, None].to(output.dtype),
                 output,
             )
@@ -211,7 +225,10 @@ class Recovery:
         choices: Sequence[Option] | None = None,
         feedback: TokenControl | None = None,
         neurons: NeuronSteering | None = None,
+        phrases: PhraseGuard | None = None,
     ) -> Generation:
+        if phrases is not None and not self.contrast:
+            raise ValueError("Phrase feedback requires activation memory")
         if neurons is not None and (
             feedback is None or feedback.scale is not neurons.regulator.scale
         ):
@@ -317,6 +334,7 @@ class Recovery:
                     self.contrast,
                     self.stable,
                     self.short_cycles,
+                    phrases,
                 )
                 state = stack.enter_context(memory.attach(decoder.layer(layer).block))
                 memory_state = (memory, state)
@@ -393,6 +411,9 @@ class Continuation:
                 memory = replace(
                     source,
                     history=history,
+                    phrases=source.phrases.fork(rows)
+                    if source.phrases is not None
+                    else None,
                     axis=source.axis
                     if source.axis.ndim == 1
                     else source.axis.index_select(0, rows),
