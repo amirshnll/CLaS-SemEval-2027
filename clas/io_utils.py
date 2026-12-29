@@ -5,13 +5,19 @@ from pathlib import Path
 
 def write_lines(path: Path, lines: list) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = "\n".join(l.strip().replace("\n", " ") for l in lines if l.strip())
+    text = "\n".join(
+        line.strip().replace("\n", " ") for line in lines if line.strip()
+    )
     path.write_text(text + "\n", encoding="utf-8")
     return len(text.splitlines())
 
 
-def read_lines(path: Path, k: int = None) -> list:
-    lines = [l.strip() for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+def read_lines(path: Path, k: int | None = None) -> list:
+    lines = [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     return lines[:k] if k else lines
 
 
@@ -21,14 +27,18 @@ def sha256(path: Path) -> str:
 
 def write_json(path: Path, obj) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, indent=2, ensure_ascii=False), encoding="utf-8")
+    path.write_text(
+        json.dumps(obj, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
 
 
 def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def load_questions(questions_dir: Path, codes: list, k: int = None) -> dict:
+def load_questions(
+    questions_dir: Path, codes: list, k: int | None = None
+) -> dict:
     out = {}
     for code in codes:
         path = questions_dir / f"{code}.txt"

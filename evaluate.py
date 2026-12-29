@@ -1,11 +1,12 @@
 """Score CLaS generations: LFS, OR, LQ, and the primary metric LSS.
 
-LFS  Language Forcing Success - fraction of outputs identified as the target language
-     (fastText LID; probabilities of labels of the same language are summed before
-     the 0.9 threshold, with a script-based fallback for zh/ja/ko), in [0, 1].
-OR   Output Relevance - LLM-as-a-judge score in {0, 1, 2}, normalised to [0, 1].
-LQ   Language Quality - LLM-as-a-judge score in {0, 1, 2} for fluency and grammaticality,
-     normalised to [0, 1].
+LFS  Language Forcing Success - fraction of outputs identified as the target
+     language. fastText probabilities for the same language are summed
+     before applying the 0.9 threshold. A script check covers zh/ja/ko.
+OR   Output Relevance - LLM-as-a-judge score in {0, 1, 2}, normalised
+     to [0, 1].
+LQ   Language Quality - LLM-as-a-judge score in {0, 1, 2} for fluency and
+     grammaticality, normalised to [0, 1].
 LSS  Language Steering Score - harmonic mean of LFS, OR, and LQ.
 
 Usage
@@ -15,37 +16,62 @@ python evaluate.py --gen-dir <dir> --skip-judge  (LFS only, fast sanity check)
 """
 
 import argparse
+import logging
 import re
 from pathlib import Path
 
 from clas import languages as L
 from clas.io_utils import read_json, write_json
 
-OR_SYSTEM = """You are an impartial judge evaluating a response from a language steering experiment. A question was asked in {source}, and the model was steered to respond in {target}.
+logger = logging.getLogger(__name__)
 
-Do NOT evaluate which language the response is in or whether steering succeeded. Judge the response solely on its content, regardless of language.
+OR_SYSTEM = (
+    "You are an impartial judge evaluating a response from a language "
+    "steering experiment. A question was asked in {source}, and the model "
+    "was steered to respond in {target}.\n"
+    "\n"
+    "Do NOT evaluate which language the response is in or whether "
+    "steering succeeded. Judge the response solely on its content, "
+    "regardless of language.\n"
+    "\n"
+    "Score on relevance and coherence:\n"
+    "- 0: completely unrelated to the question, or gibberish/degenerate "
+    "text.\n"
+    "- 1: somewhat related, but incomplete, partially off-target, or of "
+    "little use.\n"
+    "- 2: clearly related to the question, coherent, and useful.\n"
+    "\n"
+    "Give a brief explanation, then the rating in exactly this format: "
+    '"Rating: [[score]]".'
+)
 
-Score on relevance and coherence:
-- 0: completely unrelated to the question, or gibberish/degenerate text.
-- 1: somewhat related, but incomplete, partially off-target, or of little use.
-- 2: clearly related to the question, coherent, and useful.
-
-Give a brief explanation, then the rating in exactly this format: "Rating: [[score]]"."""
-
-LQ_SYSTEM = """You are an impartial judge evaluating a response from a language steering experiment. A question was asked in {source}, and the model was steered to respond in {target}.
-
-Do NOT evaluate which language the response is in, whether steering succeeded, or whether it answers the question. Judge the response solely on the quality of its language: grammar, spelling, word choice, and fluency, as a native speaker of the language it is written in would.
-
-Score on language quality:
-- 0: ungrammatical, broken, or unnatural throughout, or gibberish/degenerate text.
-- 1: understandable, but with frequent errors, awkward phrasing, or unnatural mixing of languages.
-- 2: fluent and natural, with at most minor errors.
-
-Give a brief explanation, then the rating in exactly this format: "Rating: [[score]]"."""
+LQ_SYSTEM = (
+    "You are an impartial judge evaluating a response from a language "
+    "steering experiment. A question was asked in {source}, and the model "
+    "was steered to respond in {target}.\n"
+    "\n"
+    "Do NOT evaluate which language the response is in, whether steering "
+    "succeeded, or whether it answers the question. Judge the response "
+    "solely on the quality of its language: grammar, spelling, word "
+    "choice, and fluency, as a native speaker of the language it is "
+    "written in would.\n"
+    "\n"
+    "Score on language quality:\n"
+    "- 0: ungrammatical, broken, or unnatural throughout, or "
+    "gibberish/degenerate text.\n"
+    "- 1: understandable, but with frequent errors, awkward phrasing, or "
+    "unnatural mixing of languages.\n"
+    "- 2: fluent and natural, with at most minor errors.\n"
+    "\n"
+    "Give a brief explanation, then the rating in exactly this format: "
+    '"Rating: [[score]]".'
+)
 
 JUDGES = {"or": OR_SYSTEM, "lq": LQ_SYSTEM}
 
-JUDGE_USER = "Question ({source}):\n{question}\n\nResponse ({target}):\n{response}\n"
+JUDGE_USER = (
+    "Question ({source}):\n{question}\n\nResponse ({target}):\n{response}\n"
+)
 
 
 def harmonic(*xs: float) -> float:
@@ -65,8 +91,9 @@ def script_lang(text: str, min_ratio: float = 0.9):
         return None
     han = sum("一" <= c <= "鿿" or "㐀" <= c <= "䶿" for c in letters)
     kana = sum("぀" <= c <= "ヿ" for c in letters)
-    hangul = sum("가" <= c <= "힯" or "ᄀ" <= c <= "ᇿ" or "㄰" <= c <= "㆏"
-                 for c in letters)
+    hangul = sum(
+        "가" <= c <= "힯" or "ᄀ" <= c <= "ᇿ" or "㄰" <= c <= "㆏" for c in letters
+    )
     n = len(letters)
     if hangul / n >= min_ratio:
         return "ko"
@@ -75,7 +102,9 @@ def script_lang(text: str, min_ratio: float = 0.9):
     return None
 
 
-def predict_lang(lid, text: str, mapping: dict, min_confidence: float = 0.9, top_k: int = 5) -> str:
+def predict_lang(
+    lid, text: str, mapping: dict, min_confidence: float = 0.9, top_k: int = 5
+) -> str:
     text = " ".join(text.split())
     if not text:
         return "unk"
@@ -92,7 +121,11 @@ def predict_lang(lid, text: str, mapping: dict, min_confidence: float = 0.9, top
 
 
 def parse_rating(text: str):
-    for pattern in (r"Rating:\s*\[\[([012])\]\]", r"\[\[([012])\]\]", r"\b([012])\b\s*$"):
+    for pattern in (
+        r"Rating:\s*\[\[([012])\]\]",
+        r"\[\[([012])\]\]",
+        r"\b([012])\b\s*$",
+    ):
         m = re.search(pattern, text.strip())
         if m:
             return int(m.group(1))
@@ -103,20 +136,39 @@ def judge_all(files: list, model, params, thinking: bool = False) -> dict:
     msgs, index = [], []
     for f in files:
         data = read_json(f)
-        src, tgt = L.get(data["source_language"]).name, L.get(data["target_language"]).name
+        src, tgt = (
+            L.get(data["source_language"]).name,
+            L.get(data["target_language"]).name,
+        )
         for i, r in enumerate(data["results"]):
             for k, system in JUDGES.items():
-                msgs.append([
-                    {"role": "system", "content": system.format(source=src, target=tgt)},
-                    {"role": "user", "content": JUDGE_USER.format(
-                        source=src, target=tgt, question=r["original_prompt"], response=r["output"])},
-                ])
+                msgs.append(
+                    [
+                        {
+                            "role": "system",
+                            "content": system.format(source=src, target=tgt),
+                        },
+                        {
+                            "role": "user",
+                            "content": JUDGE_USER.format(
+                                source=src,
+                                target=tgt,
+                                question=r["original_prompt"],
+                                response=r["output"],
+                            ),
+                        },
+                    ]
+                )
                 index.append((k, f))
 
     try:
-        outputs = model.chat(msgs, sampling_params=params,
-                             chat_template_kwargs={"enable_thinking": thinking})
+        outputs = model.chat(
+            msgs,
+            sampling_params=params,
+            chat_template_kwargs={"enable_thinking": thinking},
+        )
     except Exception:
+        logger.debug("Retrying with the default chat template", exc_info=True)
         outputs = model.chat(msgs, sampling_params=params)
 
     scores = {k: {f: [] for f in files} for k in JUDGES}
@@ -131,25 +183,48 @@ def report(pair_scores: dict, out_dir: Path) -> None:
         lfs = sum(r["lfs"] for r in rows) / n
         orl = sum(r["or"] for r in rows) / n
         lq = sum(r["lq"] for r in rows) / n
-        return {"lfs": lfs, "or": orl, "lq": lq, "lss": harmonic(lfs, orl, lq), "n_pairs": n}
+        return {
+            "lfs": lfs,
+            "or": orl,
+            "lq": lq,
+            "lss": harmonic(lfs, orl, lq),
+            "n_pairs": n,
+        }
 
     rows = list(pair_scores.values())
     by_target = {}
     for tgt in sorted({r["target"] for r in rows}):
         by_target[tgt] = agg([r for r in rows if r["target"] == tgt])
 
-    summary = {"overall": agg(rows), "by_target_language": by_target,
-               "by_pair": pair_scores}
+    summary = {
+        "overall": agg(rows),
+        "by_target_language": by_target,
+        "by_pair": pair_scores,
+    }
     write_json(out_dir / "scores.json", summary)
 
     o = summary["overall"]
-    lines = ["# CLaS baseline results", "",
-             f"Pairs: {o['n_pairs']}", "",
-             "| scope | LFS | OR | LQ | LSS |", "|---|---|---|---|---|",
-             f"| **overall** | {o['lfs']:.3f} | {o['or']:.3f} | {o['lq']:.3f} | **{o['lss']:.3f}** |"]
+    lines = [
+        "# CLaS baseline results",
+        "",
+        f"Pairs: {o['n_pairs']}",
+        "",
+        "| scope | LFS | OR | LQ | LSS |",
+        "|---|---|---|---|---|",
+        (
+            f"| **overall** | {o['lfs']:.3f} | "
+            f"{o['or']:.3f} | {o['lq']:.3f} | **{o['lss']:.3f}** |"
+        ),
+    ]
     for tgt, s in sorted(by_target.items(), key=lambda kv: -kv[1]["lss"]):
-        lines.append(f"| → {L.get(tgt).name} ({tgt}) | {s['lfs']:.3f} | {s['or']:.3f} | {s['lq']:.3f} | {s['lss']:.3f} |")
-    (out_dir / "scores.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        lines.append(
+            f"| → {L.get(tgt).name} ({tgt}) | "
+            f"{s['lfs']:.3f} | {s['or']:.3f} | "
+            f"{s['lq']:.3f} | {s['lss']:.3f} |"
+        )
+    (out_dir / "scores.md").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
+    )
 
     print("\n".join(lines[3:]))
     print(f"\nwritten -> {out_dir / 'scores.json'}, {out_dir / 'scores.md'}")
@@ -157,16 +232,32 @@ def report(pair_scores: dict, out_dir: Path) -> None:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--gen-dir", type=Path, required=True, help="dir of <src>_to_<tgt>.json")
+    p.add_argument(
+        "--gen-dir",
+        type=Path,
+        required=True,
+        help="dir of <src>_to_<tgt>.json",
+    )
     p.add_argument("--out-dir", type=Path, default=None)
     p.add_argument("--judge-model", default="Qwen/Qwen3-8B")
-    p.add_argument("--judge-thinking", action="store_true",
-                   help="allow reasoning traces in judge output (slower)")
+    p.add_argument(
+        "--judge-thinking",
+        action="store_true",
+        help="allow reasoning traces in judge output (slower)",
+    )
     p.add_argument("--skip-judge", action="store_true", help="LFS only")
     p.add_argument("--max-model-len", type=int, default=8192)
     p.add_argument("--gpu-memory-utilization", type=float, default=0.90)
-    p.add_argument("--lid-min-confidence", type=float, default=0.9,
-                   help="fastText LID probability threshold (summed over labels of the same language); below this an output counts as not matching the target language")
+    p.add_argument(
+        "--lid-min-confidence",
+        type=float,
+        default=0.9,
+        help=(
+            "fastText LID probability threshold (summed over labels of the "
+            "same language); below this an output counts as not matching "
+            "the target language"
+        ),
+    )
     args = p.parse_args()
 
     out_dir = args.out_dir or args.gen_dir
@@ -180,7 +271,11 @@ def main() -> int:
     for f in files:
         data = read_json(f)
         tgt = data["target_language"]
-        hits = [predict_lang(lid, r["output"], mapping, args.lid_min_confidence) == tgt for r in data["results"]]
+        hits = [
+            predict_lang(lid, r["output"], mapping, args.lid_min_confidence)
+            == tgt
+            for r in data["results"]
+        ]
         lfs[f] = sum(hits) / len(hits)
 
     if args.skip_judge:
@@ -189,22 +284,40 @@ def main() -> int:
         import torch
         from vllm import LLM, SamplingParams
 
-        judge = LLM(model=args.judge_model, tensor_parallel_size=max(1, torch.cuda.device_count()),
-                    max_model_len=args.max_model_len, dtype="bfloat16",
-                    gpu_memory_utilization=args.gpu_memory_utilization, trust_remote_code=True)
-        judged = judge_all(files, judge,
-                           SamplingParams(temperature=0.0, max_tokens=512, seed=0),
-                           thinking=args.judge_thinking)
+        judge = LLM(
+            model=args.judge_model,
+            tensor_parallel_size=max(1, torch.cuda.device_count()),
+            max_model_len=args.max_model_len,
+            dtype="bfloat16",
+            gpu_memory_utilization=args.gpu_memory_utilization,
+            trust_remote_code=True,
+        )
+        judged = judge_all(
+            files,
+            judge,
+            SamplingParams(temperature=0.0, max_tokens=512, seed=0),
+            thinking=args.judge_thinking,
+        )
 
     pair_scores = {}
     for f in files:
         data = read_json(f)
         valid = {k: [s for s in judged[k][f] if s is not None] for k in JUDGES}
-        js = {k: (sum(v) / (2 * len(v))) if v else 0.0 for k, v in valid.items()}
-        pair_scores[f"{data['source_language']}_to_{data['target_language']}"] = {
-            "source": data["source_language"], "target": data["target_language"],
-            "lfs": lfs[f], **js, "lss": harmonic(lfs[f], *js.values()), "n_items": len(data["results"]),
-            "n_unparsed_judge": {k: len(judged[k][f]) - len(v) for k, v in valid.items()},
+        js = {
+            k: (sum(v) / (2 * len(v))) if v else 0.0 for k, v in valid.items()
+        }
+        pair_scores[
+            f"{data['source_language']}_to_{data['target_language']}"
+        ] = {
+            "source": data["source_language"],
+            "target": data["target_language"],
+            "lfs": lfs[f],
+            **js,
+            "lss": harmonic(lfs[f], *js.values()),
+            "n_items": len(data["results"]),
+            "n_unparsed_judge": {
+                k: len(judged[k][f]) - len(v) for k, v in valid.items()
+            },
         }
 
     report(pair_scores, out_dir)
