@@ -35,7 +35,11 @@ class Matrix:
 
     @staticmethod
     def schedule(coverage: Coverage, indices: Sequence[int]) -> list[Item]:
-        if not indices or len(set(indices)) != len(indices) or min(indices) < 0:
+        if (
+            not indices
+            or len(set(indices)) != len(indices)
+            or min(indices) < 0
+        ):
             raise ValueError("Choose distinct question indices")
         return [Item(s, t, i) for s, t in coverage.pairs for i in indices]
 
@@ -52,11 +56,17 @@ class Matrix:
         for _, group in groupby(sorted(items, key=layer), key=layer):
             rows = list(group)
             for start in range(0, len(rows), batch):
-                yield rows[start : start + batch]
+                stop = start + batch
+                yield rows[start:stop]
 
     @torch.inference_mode()
     def probe(
-        self, items: list[Item], questions: Corpus, out: Path, batch: int, limit: int
+        self,
+        items: list[Item],
+        questions: Corpus,
+        out: Path,
+        batch: int,
+        limit: int,
     ) -> dict[Item, bool]:
         if not 1 <= limit <= 1024:
             raise ValueError("Invalid probe length")
@@ -73,7 +83,9 @@ class Matrix:
                 pulse = PulseBatch.paired(self.runtime.encode(lines), choices)
                 with pulse.apply(decoder.layer(choices[0].layer).block):
                     ids = decoder.generate(pulse.tokens, limit)
-                for item, answer in zip(group, self.runtime.decode(ids), strict=True):
+                for item, answer in zip(
+                    group, self.runtime.decode(ids), strict=True
+                ):
                     label = self.detector.identify(answer)
                     results[item] = item.target == label
                     row = asdict(item) | {"answer": answer, "detected": label}
@@ -88,7 +100,9 @@ def main() -> None:
     parser.add_argument(
         "--model", required=True, type=Model, choices=[Model.LLAMA, Model.AYA]
     )
-    parser.add_argument("--t3-target", default="ja", choices=["ja", "de", "ru"])
+    parser.add_argument(
+        "--t3-target", default="ja", choices=["ja", "de", "ru"]
+    )
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--plans", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
@@ -110,7 +124,9 @@ def main() -> None:
             if not isinstance(plan, Prefix):
                 raise TypeError("This diagnostic requires compact plans")
             plans[s, t] = plan
-        runtime = Runtime.load(model.value, model.revision, Precision.FP16, device)
+        runtime = Runtime.load(
+            model.value, model.revision, Precision.FP16, device
+        )
         matrix = Matrix(runtime, Detector.load(), plans)
     with monitor.stage("probe"):
         results = matrix.probe(

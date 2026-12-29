@@ -32,26 +32,37 @@ class Assembly:
     llama: PlanStore
     aya: PlanStore
 
-    def routes(self, overrides: Sequence[Specialist]) -> dict[Identity, PlanStore]:
+    def routes(
+        self, overrides: Sequence[Specialist]
+    ) -> dict[Identity, PlanStore]:
         pairs = self.coverage.pairs
         sources = {
             model.identity(s, t, self.precision): store
-            for model, store in ((Model.LLAMA, self.llama), (Model.AYA, self.aya))
+            for model, store in (
+                (Model.LLAMA, self.llama),
+                (Model.AYA, self.aya),
+            )
             for s, t in pairs
         }
         seen: set[Identity] = set()
         for item in overrides:
             key = item.model.identity(item.source, item.target, self.precision)
             if key not in sources:
-                raise ValueError(f"Unused specialist for {key.model} {key.pair}")
+                raise ValueError(
+                    f"Unused specialist for {key.model} {key.pair}"
+                )
             if key in seen:
-                raise ValueError(f"Duplicate specialist for {key.model} {key.pair}")
+                raise ValueError(
+                    f"Duplicate specialist for {key.model} {key.pair}"
+                )
             seen.add(key)
             sources[key] = item.store
         return sources
 
     @staticmethod
-    def stage(key: Identity, origin: PlanStore, dest: PlanStore) -> dict[str, object]:
+    def stage(
+        key: Identity, origin: PlanStore, dest: PlanStore
+    ) -> dict[str, object]:
         previous = origin.path(key)
         target = dest.path(key)
         target.parent.mkdir(exist_ok=True, parents=True)
@@ -93,7 +104,9 @@ def main() -> None:
     parser.add_argument("--llama", required=True, type=Path)
     parser.add_argument("--aya", required=True, type=Path)
     parser.add_argument("--precision", type=Precision, default=Precision.BF16)
-    parser.add_argument("--t3-target", choices=["ja", "de", "ru"], default="ja")
+    parser.add_argument(
+        "--t3-target", choices=["ja", "de", "ru"], default="ja"
+    )
     parser.add_argument(
         "--specialist",
         action="append",

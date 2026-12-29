@@ -20,7 +20,9 @@ class Prefix:
     lead: Tensor | None = None
 
     @contextmanager
-    def apply(self, block: nn.Module, tokens: Tokens | None = None) -> Iterator[None]:
+    def apply(
+        self, block: nn.Module, tokens: Tokens | None = None
+    ) -> Iterator[None]:
         if self.context or self.lead is not None:
             if tokens is None:
                 raise ValueError("Missing question tokens")
@@ -56,13 +58,18 @@ class PulseBatch:
         batch = Tokens(
             tokens.ids.repeat_interleave(copies, 0),
             tokens.mask.repeat_interleave(copies, 0),
-            content.repeat_interleave(copies, 0) if content is not None else None,
+            content.repeat_interleave(copies, 0)
+            if content is not None
+            else None,
         )
         return cls.paired(batch, list(choices) * len(tokens.ids))
 
     @classmethod
     def paired(cls, tokens: Tokens, choices: Sequence[Prefix]) -> "PulseBatch":
-        if len(choices) != len(tokens.ids) or len({c.layer for c in choices}) != 1:
+        if (
+            len(choices) != len(tokens.ids)
+            or len({c.layer for c in choices}) != 1
+        ):
             raise ValueError("Provide one prefix per prompt at one layer")
         vectors = torch.stack([c.vector for c in choices])
         steps = torch.tensor([c.steps for c in choices], device=vectors.device)
@@ -72,20 +79,28 @@ class PulseBatch:
                 raise ValueError("Missing question token mask")
             scales = vectors.new_tensor([c.context for c in choices])
         lead = None
-        width = max((len(c.lead) for c in choices if c.lead is not None), default=0)
+        width = max(
+            (len(c.lead) for c in choices if c.lead is not None), default=0
+        )
         if width:
+            tail = width + 1
             if (
                 tokens.content is None
                 or tokens.ids.size(1) <= width
-                or tokens.content[:, -(width + 1) :].any()
-                or not tokens.mask[:, -(width + 1) :].all()
+                or tokens.content[:, -tail:].any()
+                or not tokens.mask[:, -tail:].all()
             ):
-                raise ValueError("The transition overlaps the question or padding")
+                raise ValueError(
+                    "The transition overlaps the question or padding"
+                )
             lead = vectors.new_zeros((len(choices), width, vectors.size(1)))
             for i, c in enumerate(choices):
                 if c.lead is not None:
-                    lead[i, -len(c.lead) :] = c.lead
-        return cls(tokens, vectors, steps, scales, max(c.steps for c in choices), lead)
+                    length = len(c.lead)
+                    lead[i, -length:] = c.lead
+        return cls(
+            tokens, vectors, steps, scales, max(c.steps for c in choices), lead
+        )
 
     @contextmanager
     def apply(self, block: nn.Module) -> Iterator[None]:
@@ -99,7 +114,8 @@ class PulseBatch:
                 return output
             result = output.clone()
             if position == 0 and self.lead is not None:
-                result[:, -self.lead.size(1) - 1 : -1] += self.lead.to(output.dtype)
+                start = -self.lead.size(1) - 1
+                result[:, start:-1] += self.lead.to(output.dtype)
             if (
                 position == 0
                 and self.context is not None
@@ -125,12 +141,17 @@ class Search:
     strengths: tuple[float, ...] = (0.0, 0.35, 0.55, 0.75, 1.0, 1.25, 1.5)
 
     @staticmethod
-    def score(tokens: Tensor, evidence: Tensor, pad: int, costs: Tensor) -> Tensor:
+    def score(
+        tokens: Tensor, evidence: Tensor, pad: int, costs: Tensor
+    ) -> Tensor:
         live = tokens.ne(pad)
         lengths = live.sum(-1).clamp_min(1)
         repeated = torch.zeros_like(lengths)
         for width in (1, 2, 3):
-            matches = tokens[..., width:].eq(tokens[..., :-width]) & live[..., width:]
+            matches = (
+                tokens[..., width:].eq(tokens[..., :-width])
+                & live[..., width:]
+            )
             repeated = torch.maximum(repeated, matches.sum(-1))
         language = (evidence[tokens] * live).sum(-1) / lengths
         score = language - 1.1 * repeated / lengths - 0.04 * costs
@@ -150,9 +171,12 @@ class Search:
         protection: dict[int, Protection] = {}
         if contrasts is not None:
             left, right = (
-                ResidualPool.collect(self.decoder, texts, layers) for texts in contrasts
+                ResidualPool.collect(self.decoder, texts, layers)
+                for texts in contrasts
             )
-            protection = {i: Protection.fit(left[i] - right[i], 4) for i in layers}
+            protection = {
+                i: Protection.fit(left[i] - right[i], 4) for i in layers
+            }
         scores: dict[int, list[float]] = {}
         best: Prefix | None = None
         highest = 0.0

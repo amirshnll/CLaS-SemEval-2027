@@ -28,9 +28,13 @@ class SemanticPolicy:
 
     @staticmethod
     def repeats(tokens: tuple[int, ...]) -> int:
-        return max(0, len(tokens) - 2) - len(set(zip(tokens, tokens[1:], tokens[2:])))
+        return max(0, len(tokens) - 2) - len(
+            set(zip(tokens, tokens[1:], tokens[2:]))
+        )
 
-    def allows(self, review: Comparison, forecast: Forecast, target: str) -> bool:
+    def allows(
+        self, review: Comparison, forecast: Forecast, target: str
+    ) -> bool:
         a, b = forecast.control, forecast.treatment
         if (
             not review.protected(forecast, target)
@@ -41,7 +45,9 @@ class SemanticPolicy:
         length = min(len(a.tokens), len(b.tokens))
         if length < 8:
             return False
-        fewer = self.repeats(a.tokens[:length]) - self.repeats(b.tokens[:length])
+        fewer = self.repeats(a.tokens[:length]) - self.repeats(
+            b.tokens[:length]
+        )
         if fewer < 0:
             return False
         gain = review.control.echo - review.treatment.echo

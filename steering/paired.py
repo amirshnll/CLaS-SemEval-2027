@@ -13,7 +13,10 @@ class Estimate:
 
     @classmethod
     def cluster(
-        cls, groups: Sequence[Sequence[float]], resamples: int = 10000, seed: int = 2027
+        cls,
+        groups: Sequence[Sequence[float]],
+        resamples: int = 10000,
+        seed: int = 2027,
     ) -> "Estimate":
         if not groups or len(groups[0]) < 2 or resamples < 100:
             raise ValueError("Insufficient observations or resamples")
@@ -37,8 +40,12 @@ class Comparison:
     change: Estimate
 
     @classmethod
-    def language(cls, before: Sequence[bool], after: Sequence[bool]) -> "Comparison":
-        delta = [float(b) - float(a) for a, b in zip(before, after, strict=True)]
+    def language(
+        cls, before: Sequence[bool], after: Sequence[bool]
+    ) -> "Comparison":
+        delta = [
+            float(b) - float(a) for a, b in zip(before, after, strict=True)
+        ]
         wins = delta.count(1.0)
         losses = delta.count(-1.0)
         pairs = wins + losses

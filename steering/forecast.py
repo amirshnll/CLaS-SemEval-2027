@@ -27,8 +27,12 @@ class Forecast:
             or set(record) != {"policy", "forecast"}
         ):
             raise ValueError("Invalid forecast route")
-        if any(data.get(field) != value for field, value in asdict(key).items()):
-            raise ValueError("Wrong language pair, precision or model for forecast")
+        if any(
+            data.get(field) != value for field, value in asdict(key).items()
+        ):
+            raise ValueError(
+                "Wrong language pair, precision or model for forecast"
+            )
         questions = data.get("questions")
         prior = data.get("prior")
         probe = data.get("probe")
@@ -46,14 +50,23 @@ class Forecast:
             or set(settings) - {"early", "preview", "filtered", "horizon"}
             != {"floor", "low", "high"}
             or not all(
-                type(settings[k]) in {int, float} for k in ("floor", "low", "high")
+                type(settings[k]) in {int, float}
+                for k in ("floor", "low", "high")
             )
         ):
             raise ValueError("Incomplete forecast data")
         model = ExitModel.read(probe, torch.device("cpu"))
-        return cls(key, ExitPolicy(**settings), tuple(questions), prior, model.export())
+        return cls(
+            key,
+            ExitPolicy(**settings),
+            tuple(questions),
+            prior,
+            model.export(),
+        )
 
-    def build(self, device: torch.device, size: int, questions: list[str]) -> ExitModel:
+    def build(
+        self, device: torch.device, size: int, questions: list[str]
+    ) -> ExitModel:
         if self.probe["size"] != size:
             raise ValueError("Forecast vocabulary does not match tokenizer")
         keys = {

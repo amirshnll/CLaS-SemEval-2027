@@ -20,7 +20,9 @@ class Actuator:
         ).clamp_min(1e-6)
         protected = (states @ self.protection.basis.T).norm(dim=-1)
         time = torch.full_like(margin, log1p(position))
-        return torch.cat((torch.stack((margin, protected, time), 1), alignment), 1)
+        return torch.cat(
+            (torch.stack((margin, protected, time), 1), alignment), 1
+        )
 
     def changes(self, states: Tensor) -> Tensor:
         updates = self.options.updates(states)
@@ -47,7 +49,9 @@ class Controller:
         self.skip = skip
         self.primed = 0
         self.usage = torch.zeros(
-            len(Action), device=actuator.options.vectors.device, dtype=torch.long
+            len(Action),
+            device=actuator.options.vectors.device,
+            dtype=torch.long,
         )
 
     def __call__(self, states: Tensor) -> Tensor:
@@ -56,15 +60,21 @@ class Controller:
             self.position += 1
             return torch.zeros_like(states)
         if self.forced is not None:
-            choices = torch.full((len(states),), int(self.forced), device=states.device)
+            choices = torch.full(
+                (len(states),), int(self.forced), device=states.device
+            )
         elif self.policy is not None:
-            choices = self.policy.choose(self.actuator.features(states, self.position))
+            choices = self.policy.choose(
+                self.actuator.features(states, self.position)
+            )
         else:
             raise RuntimeError("Missing intervention policy")
         self.position += 1
         self.usage.scatter_add_(0, choices, torch.ones_like(choices))
         changes = self.actuator.changes(states)
-        return changes[torch.arange(len(states), device=states.device), choices]
+        return changes[
+            torch.arange(len(states), device=states.device), choices
+        ]
 
     def counts(self) -> dict[str, int]:
         return {

@@ -37,14 +37,16 @@ class Outcomes:
     vocabulary: Vocabulary
     pad: int
 
-    def compare(self, tokens: Tensor, meanings: Tensor, cost: Tensor) -> Tensor:
+    def compare(
+        self, tokens: Tensor, meanings: Tensor, cost: Tensor
+    ) -> Tensor:
         valid = tokens.ne(self.pad)
         length = valid.sum(-1).clamp_min(1)
         language = (self.vocabulary.evidence[tokens] * valid).sum(-1) / length
         semantic = cosine_similarity(meanings, meanings[:, :1], dim=-1)
-        repetitions = ((tokens[..., 1:] == tokens[..., :-1]) & valid[..., 1:]).sum(
-            -1
-        ) / length
+        repetitions = (
+            (tokens[..., 1:] == tokens[..., :-1]) & valid[..., 1:]
+        ).sum(-1) / length
         value = language + 0.4 * semantic - 0.4 * repetitions - 0.05 * cost
         value = value.masked_fill(~valid.any(-1), -2.0)
         return value - value[:, :1]

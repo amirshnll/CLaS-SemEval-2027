@@ -52,8 +52,12 @@ class ExitStudy:
     horizon: int = 1
 
     def __post_init__(self) -> None:
-        if self.horizon != 1 and (not self.anticipate or self.model != Model.LLAMA):
-            raise ValueError("Multi-token comparisons require anticipation on Llama")
+        if self.horizon != 1 and (
+            not self.anticipate or self.model != Model.LLAMA
+        ):
+            raise ValueError(
+                "Multi-token comparisons require anticipation on Llama"
+            )
 
     @staticmethod
     def arms(
@@ -64,13 +68,17 @@ class ExitStudy:
                 raise ValueError(
                     "Compare multi-token forecasts against unmodified recovery"
                 )
-            forecast = ExitPolicy(high=0.4, preview=8.0, filtered=True, horizon=horizon)
+            forecast = ExitPolicy(
+                high=0.4, preview=8.0, filtered=True, horizon=horizon
+            )
             return {
                 "previous": ExitArm(recovery, replace(forecast, preview=0.0)),
                 "anticipate": ExitArm(recovery, forecast),
                 "context": ExitArm(replace(recovery, escape=0.7, patience=24)),
                 "mild": ExitArm(replace(recovery, escape=0.35, patience=24)),
-                "density": ExitArm(replace(recovery, escape=0.7, min_matches=16)),
+                "density": ExitArm(
+                    replace(recovery, escape=0.7, min_matches=16)
+                ),
             }
         if not anticipate:
             return {
@@ -109,10 +117,14 @@ class ExitStudy:
             or "exit" in route
             or "feedback" in route
         ):
-            raise ValueError("Choose one recovery route without feedback or forecasts")
+            raise ValueError(
+                "Choose one recovery route without feedback or forecasts"
+            )
         option = Option(**settings)
         recovery = Recovery(**config)
-        keys = tuple(sha256(Split.normalized(q).encode()).hexdigest() for q in prompts)
+        keys = tuple(
+            sha256(Split.normalized(q).encode()).hexdigest() for q in prompts
+        )
         if (
             (
                 option.method not in {"stream", "fixed"}
@@ -122,18 +134,25 @@ class ExitStudy:
             or len(set(keys)) != len(keys)
             or not all(q.strip() for q in prompts)
         ):
-            raise ValueError("Use compatible steering and fresh independent questions")
+            raise ValueError(
+                "Use compatible steering and fresh independent questions"
+            )
         arms = self.arms(recovery, self.anticipate, self.horizon)
         forecast = Forecast.read(
             {"forecast": state, "policy": asdict(ExitPolicy())}, key
         )
         probe = forecast.build(runtime.device, len(runtime.tokenizer), prompts)
-        evaluator = Evaluator(self.tuning.encoder, self.tuning.detector, key.target)
+        evaluator = Evaluator(
+            self.tuning.encoder, self.tuning.detector, key.target
+        )
         panels = []
         with Monitor(root).stage("reference"):
             cues = (
                 TokenCues.load(
-                    runtime.tokenizer, probe.table[:, 0], key.source, key.target
+                    runtime.tokenizer,
+                    probe.table[:, 0],
+                    key.source,
+                    key.target,
                 )
                 if self.anticipate
                 else None
@@ -144,7 +163,9 @@ class ExitStudy:
             Study.save(root / "questions.json", keys)
         audit = (
             Onsets(
-                WindowLabels(runtime.tokenizer, self.tuning.detector, key.target),
+                WindowLabels(
+                    runtime.tokenizer, self.tuning.detector, key.target
+                ),
                 key.source,
                 cues,
             )
@@ -164,13 +185,16 @@ class ExitStudy:
             generated: list[list[int]] = []
             with Monitor(root).stage(label):
                 for start in range(0, len(prompts), self.tuning.batch):
-                    tokens = runtime.encode(prompts[start : start + self.tuning.batch])
+                    stop = start + self.tuning.batch
+                    tokens = runtime.encode(prompts[start:stop])
                     watch = (
                         ExitController(probe, arm.policy, cues)
                         if arm.policy is not None
                         else None
                     )
-                    result = arm.recovery.generate(runner, tokens, option, 1024, watch)
+                    result = arm.recovery.generate(
+                        runner, tokens, option, 1024, watch
+                    )
                     answers.extend(runtime.decode(result.tokens))
                     events.extend(result.events)
                     if audit is not None:
@@ -184,7 +208,9 @@ class ExitStudy:
                     and len(trace) != len(keys)
                 ):
                     raise ValueError("Incomplete exit trial")
-                review = Review(label, tuple(evaluator.assess(anchors, answers)))
+                review = Review(
+                    label, tuple(evaluator.assess(anchors, answers))
+                )
                 panels.append(Panel(keys, review))
                 Study.save(root / label / "answers.json", answers)
                 Study.save(root / label / "scores.json", review.report())
@@ -195,7 +221,9 @@ class ExitStudy:
                 if audit is not None:
                     reports = []
                     for ids, row in zip(
-                        generated, trace or [[] for _ in generated], strict=True
+                        generated,
+                        trace or [[] for _ in generated],
+                        strict=True,
                     ):
                         if self.horizon > 1 and label == "previous":
                             report = audit.exact(ids, row, stops)
@@ -218,19 +246,30 @@ class ExitStudy:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    for arg in ("routes", "forecast", "profiles", "plans", "questions-dir", "out"):
+    for arg in (
+        "routes",
+        "forecast",
+        "profiles",
+        "plans",
+        "questions-dir",
+        "out",
+    ):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--batch", type=int, default=14)
     parser.add_argument("--anticipate", action="store_true")
-    parser.add_argument("--horizon", type=int, choices=[1, *range(6, 17)], default=1)
+    parser.add_argument(
+        "--horizon", type=int, choices=[1, *range(6, 17)], default=1
+    )
     args = parser.parse_args()
     state = json.loads(args.forecast.read_text(encoding="utf-8"))
     model = Model(state["model"])
     precision = Precision(state["precision"])
     s, t = state["source"], state["target"]
     key = model.identity(s, t, precision)
-    book = RouteBook.read(args.routes, model, precision, [(s, t)], "predictive")
+    book = RouteBook.read(
+        args.routes, model, precision, [(s, t)], "predictive"
+    )
     if (s, t) not in book.recovery or (s, t) in book.forecasts:
         raise ValueError("Supply the original V7 recovery route")
     routes = json.loads(args.routes.read_text(encoding="utf-8"))["routes"]
@@ -253,7 +292,11 @@ def main() -> None:
             json.loads(json.dumps(vars(args) | asdict(key), default=str)),
         )
     study = ExitStudy(
-        model, precision, tuning, args.anticipate or args.horizon > 1, args.horizon
+        model,
+        precision,
+        tuning,
+        args.anticipate or args.horizon > 1,
+        args.horizon,
     )
     routes[key.pair] = study.run(routes[key.pair], state, questions, root)
     Retuning.save(root, model, precision, routes)

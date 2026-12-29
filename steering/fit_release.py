@@ -27,7 +27,9 @@ class Partitions:
     held: tuple[frozenset[str], ...]
 
     @classmethod
-    def from_questions(cls, corpus: Corpus, codes: tuple[str, ...]) -> "Partitions":
+    def from_questions(
+        cls, corpus: Corpus, codes: tuple[str, ...]
+    ) -> "Partitions":
         groups: list[set[str]] = [set() for _ in range(4)]
         for code in codes:
             lines = corpus.lines(code)
@@ -41,10 +43,14 @@ class Partitions:
 
     def select(self, text: str) -> int | None:
         key = Observation.fingerprint(text)
-        return next((i for i, held in enumerate(self.held) if key in held), None)
+        return next(
+            (i for i, held in enumerate(self.held) if key in held), None
+        )
 
     def save(self, path: Path) -> None:
-        path.write_text(json.dumps([sorted(b) for b in self.held]), encoding="utf-8")
+        path.write_text(
+            json.dumps([sorted(b) for b in self.held]), encoding="utf-8"
+        )
 
     @classmethod
     def load(cls, path: Path) -> "Partitions":
@@ -78,23 +84,33 @@ class Calibration:
             )
             atlas = Atlas.rank(profiles, 64)
             routes = self.bundle / "routes.json"
-            base = Portfolio.load(self.model, pr, routes, self.bundle / "probes", enc)
-            verified = KnowledgeTransfer.fit(base, profiles).confirmed(base, routes)
+            base = Portfolio.load(
+                self.model, pr, routes, self.bundle / "probes", enc
+            )
+            verified = KnowledgeTransfer.fit(base, profiles).confirmed(
+                base, routes
+            )
             layers = {o.layer for o in base.options}
             if self.model == Model.LLAMA:
                 layers.update({16, 18})
             Directions(profiles, atlas).save(
-                self.out / "directions.safetensors", self.model, tuple(sorted(layers))
+                self.out / "directions.safetensors",
+                self.model,
+                tuple(sorted(layers)),
             )
             CalibratedRoutes.save(self.out / "routes.safetensors", verified)
         with monitor.stage("prediction"):
             samples = AnswerSample.read(
                 self.model, pr, self.scores, self.answers, range(40)
             )
-            pool = [(Observation.fingerprint(s.prompt.text), s) for s in samples]
+            pool = [
+                (Observation.fingerprint(s.prompt.text), s) for s in samples
+            ]
             allowed: frozenset[str] = frozenset().union(*splits.held)
             if any(k not in allowed for k, _ in pool):
-                raise ValueError("Mismatch between scores and calibration questions")
+                raise ValueError(
+                    "Mismatch between scores and calibration questions"
+                )
             groups = {f"fold{i}": g for i, g in enumerate(splits.held)}
             groups["main"] = frozenset()
             for name, holdout in groups.items():
@@ -102,9 +118,9 @@ class Calibration:
                 predictor = Expansion.extend(
                     AnswerModel.fit(self.model, pr, sample, enc)
                 )
-                if set(predictor.pairs) != set(base.evidence) or holdout.intersection(
-                    predictor.excluded
-                ):
+                if set(predictor.pairs) != set(
+                    base.evidence
+                ) or holdout.intersection(predictor.excluded):
                     raise ValueError("Unexpected calibration coverage")
                 predictor.save(self.out / f"{name}.safetensors")
                 print(name, len(sample), len(predictor.pairs), flush=True)
@@ -122,7 +138,9 @@ class Calibration:
                         self.answers, corpus, HIGH, 40, batch=6, held=holdout
                     )
                     if holdout.intersection(echo.excluded):
-                        raise ValueError("Echo training overlaps the validation fold")
+                        raise ValueError(
+                            "Echo training overlaps the validation fold"
+                        )
                     echo.save(self.out / f"{name}-echo.safetensors")
                     print(name, echo.answers, echo.matches, flush=True)
 

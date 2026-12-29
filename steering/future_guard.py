@@ -37,7 +37,9 @@ class Comparison:
             or (b.ended and not a.ended)
         )
 
-    def allows(self, forecast: Forecast, target: str, *, semantic: bool) -> bool:
+    def allows(
+        self, forecast: Forecast, target: str, *, semantic: bool
+    ) -> bool:
         a, b = forecast.control, forecast.treatment
         if not self.protected(forecast, target):
             return False
@@ -58,9 +60,9 @@ class FutureGuard:
     full_window: bool = False
 
     def __post_init__(self) -> None:
-        if len(self.questions) != self.memory.batch or len(self.vectors) != len(
-            self.questions
-        ):
+        if len(self.questions) != self.memory.batch or len(
+            self.vectors
+        ) != len(self.questions):
             raise ValueError("Missing question embeddings")
 
     @torch.inference_mode()
@@ -72,8 +74,11 @@ class FutureGuard:
         length = min(len(ids) for ids in paths)
         if not self.full_window:
             length = min(span, length)
-        shared = prefix[-(span - length) :] if length < span else prefix[:0]
-        suffixes = torch.stack([prefix.new_tensor(ids[:length]) for ids in paths])
+        overlap = span - length
+        shared = prefix[-overlap:] if length < span else prefix[:0]
+        suffixes = torch.stack(
+            [prefix.new_tensor(ids[:length]) for ids in paths]
+        )
         windows = torch.cat((shared.expand(2, -1), suffixes), 1)
         texts = self.memory.runtime.decode(windows)
         context = torch.cat((prefix[-32:].expand(2, -1), suffixes), 1)
@@ -81,10 +86,14 @@ class FutureGuard:
         vectors = normalize(self.memory.encoder.encode(texts).float(), dim=1)
         meanings = vectors @ self.vectors[row].float()
         past = [
-            p.vector for p in self.memory.passages[row] if p.step <= step - len(shared)
+            p.vector
+            for p in self.memory.passages[row]
+            if p.step <= step - len(shared)
         ]
         similarity = (
-            (vectors @ torch.stack(past).T).amax(1) if past else vectors.new_zeros(2)
+            (vectors @ torch.stack(past).T).amax(1)
+            if past
+            else vectors.new_zeros(2)
         )
         readings = [
             Reading(m, s, self.detector.identify(t))
@@ -92,7 +101,11 @@ class FutureGuard:
                 meanings.tolist(), similarity.tolist(), languages, strict=True
             )
         ]
-        required = Fidelity.numbers(self.questions[row]) & Fidelity.numbers(texts[0])
+        required = Fidelity.numbers(self.questions[row]) & Fidelity.numbers(
+            texts[0]
+        )
         return Comparison(
-            readings[0], readings[1], bool(required - Fidelity.numbers(texts[1]))
+            readings[0],
+            readings[1],
+            bool(required - Fidelity.numbers(texts[1])),
         )

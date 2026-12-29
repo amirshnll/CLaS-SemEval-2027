@@ -19,7 +19,9 @@ class SemanticPulse:
 
     def fork(self, rows: Tensor) -> "SemanticPulse":
         return SemanticPulse(
-            self.start.index_select(0, rows), self.lag.index_select(0, rows), self.width
+            self.start.index_select(0, rows),
+            self.lag.index_select(0, rows),
+            self.width,
         )
 
     def propose(self, step: int, delays: Tensor) -> None:
@@ -33,7 +35,9 @@ class SemanticPulse:
         self.lag.masked_fill_(rejected, 0)
 
     def strength(self, history: Recurrence) -> Tensor:
-        remaining = (self.width - (history.step - self.start)).clamp(0, self.width)
+        remaining = (self.width - (history.step - self.start)).clamp(
+            0, self.width
+        )
         return torch.where(
             history.active & self.start.gt(0), remaining / self.width, 0.0
         )
@@ -70,7 +74,9 @@ class Escape:
     def __post_init__(self) -> None:
         if not 0 < self.fraction <= 1:
             raise ValueError("Invalid escape fraction")
-        if type(self.patience) is not int or (self.patience and self.patience < 12):
+        if type(self.patience) is not int or (
+            self.patience and self.patience < 12
+        ):
             raise ValueError("Expected a complete repetition window")
         if type(self.min_matches) is not int or (
             self.min_matches and not 12 <= self.min_matches <= self.window
@@ -80,7 +86,9 @@ class Escape:
     @staticmethod
     def perpendicular(states: Tensor, direction: Tensor) -> Tensor:
         weights = (
-            states @ direction if direction.ndim == 1 else (states * direction).sum(1)
+            states @ direction
+            if direction.ndim == 1
+            else (states * direction).sum(1)
         )
         return states - weights[:, None] * direction
 
@@ -92,7 +100,9 @@ class Escape:
         repeated = normalize(self.perpendicular(past, direction), dim=1)
         shared = (signal * repeated).sum(1).clamp_min(0)
         bound = self.fraction * signal.norm(dim=1)
-        return (x - torch.minimum(shared, bound)[:, None] * repeated).to(states.dtype)
+        return (x - torch.minimum(shared, bound)[:, None] * repeated).to(
+            states.dtype
+        )
 
     @contextmanager
     def attach(
@@ -110,7 +120,9 @@ class Escape:
             or enabled.dtype != torch.bool
             or probe is not None
         ):
-            raise ValueError("Expected a boolean intervention mask without a probe")
+            raise ValueError(
+                "Expected a boolean intervention mask without a probe"
+            )
         rows = torch.arange(len(history.active), device=axis.device)
         capacity = max(history.horizon, history.span + 1)
         if state is None:
@@ -151,13 +163,17 @@ class Escape:
             if pulse is not None and semantic is not None:
                 pulse.propose(history.step, semantic)
             period = (
-                lag if semantic is None else torch.where(semantic.gt(0), semantic, lag)
+                lag
+                if semantic is None
+                else torch.where(semantic.gt(0), semantic, lag)
             )
             if pulse is not None:
                 period = torch.where(pulse.lag.gt(0), pulse.lag, period)
             past = buffer[(history.step - period) % capacity, rows]
             if self.patience and history.step > history.span:
-                clean = history.active & (history.step - history.last > history.span)
+                clean = history.active & (
+                    history.step - history.last > history.span
+                )
                 count.add_(clean)
                 delayed = buffer[(history.step - history.span) % capacity]
                 anchor.lerp_(delayed.float(), (clean / count)[:, None])
@@ -166,7 +182,9 @@ class Escape:
             if self.min_matches:
                 matches.add_(lag > 0)
                 if history.step > self.window:
-                    matches.sub_(history.matches[-self.window - 1].gt(0).long())
+                    matches.sub_(
+                        history.matches[-self.window - 1].gt(0).long()
+                    )
                 if history.step < self.window:
                     return output
             ready = streak >= (self.patience or 6)
@@ -182,15 +200,19 @@ class Escape:
             if self.lazy and enabled is None and not ready.any():
                 return output
             if self.patience:
-                delta = self.adjust(x.float() - anchor, past.float() - anchor, axis)
+                delta = self.adjust(
+                    x.float() - anchor, past.float() - anchor, axis
+                )
                 adjusted = (anchor + delta).to(output.dtype)
             else:
                 adjusted = self.adjust(x, past, axis)
             if pulse is not None and weight is not None:
-                blended = torch.lerp(x.float(), adjusted.float(), weight[:, None]).to(
-                    x.dtype
+                blended = torch.lerp(
+                    x.float(), adjusted.float(), weight[:, None]
+                ).to(x.dtype)
+                adjusted = torch.where(
+                    pulse.start.gt(0)[:, None], blended, adjusted
                 )
-                adjusted = torch.where(pulse.start.gt(0)[:, None], blended, adjusted)
             if probe is not None:
                 ready = probe.select(
                     history, ready, streak, matches, x, adjusted, past, axis

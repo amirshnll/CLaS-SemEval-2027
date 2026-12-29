@@ -44,11 +44,14 @@ class Rival:
 
     @property
     def direction(self) -> Tensor:
-        return normalize(self.centers[self.target] - self.centers[self.source], dim=0)
+        return normalize(
+            self.centers[self.target] - self.centers[self.source], dim=0
+        )
 
     def closest(self, states: Tensor) -> Tensor:
         return (
-            normalize(states.float(), dim=-1) @ normalize(self.centers.float(), dim=1).T
+            normalize(states.float(), dim=-1)
+            @ normalize(self.centers.float(), dim=1).T
         ).argmax(-1)
 
     def validate(self, held: list[Tensor]) -> list[float]:
@@ -119,18 +122,24 @@ class RivalStudy:
         rows = []
         layer = self.reference.layer
         for start in range(0, len(sentences), self.batch):
-            tokens = self.runtime.encode(sentences[start : start + self.batch], False)
+            stop = start + self.batch
+            tokens = self.runtime.encode(sentences[start:stop], False)
             rows.append(
-                ResidualPool.collect(self.runtime.decoder, tokens, [layer])[layer]
+                ResidualPool.collect(self.runtime.decoder, tokens, [layer])[
+                    layer
+                ]
             )
         return torch.cat(rows)
 
     def fit(self, corpus: Corpus, codes: list[str], root: Path) -> Rival:
         if len(set(codes)) != 4 or self.batch < 1:
-            raise ValueError("Choose distinct source, target, rival and control")
+            raise ValueError(
+                "Choose distinct source, target, rival and control"
+            )
         lines = [corpus.lines(c)[:192] for c in codes]
         if any(
-            len(group) != 192 or set(group[:128]) & set(group[128:]) for group in lines
+            len(group) != 192 or set(group[:128]) & set(group[128:])
+            for group in lines
         ):
             raise ValueError(
                 "Expected 128 training and 64 held out sentences per language"
@@ -147,7 +156,8 @@ class RivalStudy:
     def generate(self, prompts: list[str]) -> list[str]:
         answers = []
         for i in range(0, len(prompts), self.batch):
-            batch = self.runtime.encode(prompts[i : i + self.batch])
+            stop = i + self.batch
+            batch = self.runtime.encode(prompts[i:stop])
             answers.extend(
                 self.runtime.decode(self.runtime.decoder.generate(batch, 256))
             )
@@ -172,7 +182,9 @@ class RivalStudy:
         ):
             with monitor.stage(name):
                 hook = (
-                    self.reference.apply(block, rival.centers[0], rival.centers[1])
+                    self.reference.apply(
+                        block, rival.centers[0], rival.centers[1]
+                    )
                     if candidate is None
                     else candidate.apply(block, self.reference.strength)
                 )
@@ -181,7 +193,9 @@ class RivalStudy:
                 labels = [self.evaluator.detector.identify(a) for a in answers]
                 if not initial:
                     initial = labels
-                review = Review(name, tuple(self.evaluator.assess(reference, answers)))
+                review = Review(
+                    name, tuple(self.evaluator.assess(reference, answers))
+                )
                 report = {
                     "role": name,
                     "labels": labels,
@@ -217,9 +231,15 @@ def main() -> None:
     model: Model = args.model
     with Monitor(args.out).stage("setup"):
         device = torch.device("cuda", args.device)
-        runtime = Runtime.load(model.value, model.revision, args.precision, device)
-        evaluator = Evaluator(Encoder.load(device), Detector.load(), args.codes[1])
-        study = RivalStudy(runtime, DiffMean.for_model(model), evaluator, args.batch)
+        runtime = Runtime.load(
+            model.value, model.revision, args.precision, device
+        )
+        evaluator = Evaluator(
+            Encoder.load(device), Detector.load(), args.codes[1]
+        )
+        study = RivalStudy(
+            runtime, DiffMean.for_model(model), evaluator, args.batch
+        )
         settings = vars(args) | {
             "revision": model.revision,
             "reference": asdict(study.reference),

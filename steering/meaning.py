@@ -49,7 +49,11 @@ class Fidelity:
         size = len(clean) - 11
         if size <= 1:
             return 0.0
-        return 1.0 - len({clean[i : i + 12] for i in range(size)}) / size
+        windows: set[str] = set()
+        for i in range(size):
+            stop = i + 12
+            windows.add(clean[i:stop])
+        return 1.0 - len(windows) / size
 
 
 @dataclass(frozen=True)
@@ -103,23 +107,31 @@ class Encoder:
     @classmethod
     def load(cls, device: torch.device) -> "Encoder":
         tokenizer = cast(
-            Callable[..., PreTrainedTokenizerBase], AutoTokenizer.from_pretrained
+            Callable[..., PreTrainedTokenizerBase],
+            AutoTokenizer.from_pretrained,
         )
         load = cast(Callable[..., PreTrainedModel], AutoModel.from_pretrained)
-        model = load(cls.repository, revision=cls.revision, use_safetensors=True)
+        model = load(
+            cls.repository, revision=cls.revision, use_safetensors=True
+        )
         model.to(device)
         model.train(False)
-        return cls(model, tokenizer(cls.repository, revision=cls.revision), device)
+        return cls(
+            model, tokenizer(cls.repository, revision=cls.revision), device
+        )
 
     @staticmethod
     def pool(hidden: Tensor, mask: Tensor) -> Tensor:
         weights = mask.float().unsqueeze(-1)
         return normalize(
-            (hidden.float() * weights).sum(1) / weights.sum(1).clamp_min(1), dim=1
+            (hidden.float() * weights).sum(1) / weights.sum(1).clamp_min(1),
+            dim=1,
         )
 
     @staticmethod
-    def combine(parts: Tensor, owners: list[int], lengths: list[int]) -> Tensor:
+    def combine(
+        parts: Tensor, owners: list[int], lengths: list[int]
+    ) -> Tensor:
         target = parts.new_zeros((max(owners) + 1, parts.size(-1)))
         index = torch.tensor(owners, device=parts.device)
         target.index_add_(0, index, parts * parts.new_tensor(lengths)[:, None])
@@ -134,18 +146,24 @@ class Encoder:
         owners: list[int] = []
         lengths: list[int] = []
         for i, ids in enumerate(
-            self.tokenizer(texts, add_special_tokens=False, verbose=False)["input_ids"]
+            self.tokenizer(texts, add_special_tokens=False, verbose=False)[
+                "input_ids"
+            ]
         ):
             for start in range(0, max(1, len(ids)), 240):
-                piece = ids[start : start + 240]
+                stop = start + 240
+                piece = ids[start:stop]
                 windows.append(
-                    self.tokenizer.build_inputs_with_special_tokens(prefix + piece)
+                    self.tokenizer.build_inputs_with_special_tokens(
+                        prefix + piece
+                    )
                 )
                 owners.append(i)
                 lengths.append(max(1, len(piece)))
         parts: list[Tensor] = []
         for start in range(0, len(windows), 32):
-            rows = windows[start : start + 32]
+            stop = start + 32
+            rows = windows[start:stop]
             width = max(map(len, rows))
             ids_tensor = torch.tensor(
                 [
@@ -155,7 +173,9 @@ class Encoder:
                 device=self.device,
             )
             mask = ids_tensor.ne(self.tokenizer.pad_token_id)
-            output = self.model(input_ids=ids_tensor, attention_mask=mask.long())
+            output = self.model(
+                input_ids=ids_tensor, attention_mask=mask.long()
+            )
             parts.append(self.pool(output.last_hidden_state, mask))
         return self.combine(torch.cat(parts), owners, lengths)
 

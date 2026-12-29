@@ -65,7 +65,10 @@ class WindowLabels:
     target: str
 
     def label(self, text: str) -> int | None:
-        if sum(c.isalpha() for c in text) < 12 or Fidelity.repetition(text) > 0.35:
+        if (
+            sum(c.isalpha() for c in text) < 12
+            or Fidelity.repetition(text) > 0.35
+        ):
             return None
         language = self.detector.identify(text)
         if (
@@ -109,9 +112,9 @@ class WindowLabels:
 
     def vocabulary(self, corpus: Corpus, source: str) -> Tensor:
         def encode(lines: list[str]) -> Tensor:
-            ids = self.tokenizer(lines, add_special_tokens=False, verbose=False)[
-                "input_ids"
-            ]
+            ids = self.tokenizer(
+                lines, add_special_tokens=False, verbose=False
+            )["input_ids"]
             return torch.tensor(
                 [token for row in ids for token in row], dtype=torch.long
             )
@@ -124,7 +127,9 @@ class WindowLabels:
             if p.stem not in {source, self.target}
         )
         if not alternatives:
-            raise ValueError("Supply other languages for the background distribution")
+            raise ValueError(
+                "Supply other languages for the background distribution"
+            )
         src = encode(corpus.lines(source))
         tgt = encode(corpus.lines(self.target))
         background = encode(
@@ -180,15 +185,22 @@ class WindowLabels:
             clean_up_tokenization_spaces=False,
         )
         mask = torch.tensor(
-            [self.label(t) == 0 for t in text], device=truth.device, dtype=torch.bool
+            [self.label(t) == 0 for t in text],
+            device=truth.device,
+            dtype=torch.bool,
         )
         target = self.report(risk[mask], truth[mask], prior)
-        for metrics, valid in [(all_windows, torch.ones_like(mask)), (target, mask)]:
+        for metrics, valid in [
+            (all_windows, torch.ones_like(mask)),
+            (target, mask),
+        ]:
             if not metrics["windows"]:
                 continue
             groups = windows.questions[valid]
             metrics["questions"] = len(torch.unique(groups))
-            metrics["affected_questions"] = len(torch.unique(groups[truth[valid] == 1]))
+            metrics["affected_questions"] = len(
+                torch.unique(groups[truth[valid] == 1])
+            )
             metrics["detected"] = float(
                 ((risk[valid] >= 0.5) & (truth[valid] == 1)).sum()
             )
@@ -203,7 +215,9 @@ def main() -> None:
     parser.add_argument("--target", required=True)
     parser.add_argument("--corpus", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--panel", action="append", nargs="+", type=Path, required=True)
+    parser.add_argument(
+        "--panel", action="append", nargs="+", type=Path, required=True
+    )
     parser.add_argument("--exclude", nargs="+", type=Path, required=True)
     args = parser.parse_args()
     model: Model = args.model
@@ -219,7 +233,8 @@ def main() -> None:
             ],
         )
         load = cast(
-            Callable[..., PreTrainedTokenizerBase], AutoTokenizer.from_pretrained
+            Callable[..., PreTrainedTokenizerBase],
+            AutoTokenizer.from_pretrained,
         )
         tokenizer = load(model.value, revision=model.revision)
         sampler = WindowLabels(tokenizer, Detector.load(), args.target)

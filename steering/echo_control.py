@@ -23,7 +23,11 @@ class EchoControl:
 
     @classmethod
     def build(
-        cls, layer: int, contrast: Tensor, languages: Tensor, strengths: Sequence[float]
+        cls,
+        layer: int,
+        contrast: Tensor,
+        languages: Tensor,
+        strengths: Sequence[float],
     ) -> "EchoControl":
         if (
             layer < 0
@@ -60,9 +64,8 @@ class EchoControl:
         if history.active.shape != self.pressure.shape:
             raise ValueError("Mismatched activation and token history")
         if history.step > self.width:
-            spans = history.tokens[:, -(history.horizon + self.width) :].unfold(
-                1, self.width, 1
-            )
+            window = history.horizon + self.width
+            spans = history.tokens[:, -window:].unfold(1, self.width, 1)
             repeated = spans[:, :-1].eq(spans[:, -1:]).all(2).any(1)
             signal = (history.active & repeated).float()
             self.pressure.lerp_(signal, 0.0625)

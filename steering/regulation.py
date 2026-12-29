@@ -43,10 +43,17 @@ class Trial:
         return Adjustment(1.0 - min(0.25, 0.5 * pressure))
 
     @classmethod
-    def decide(cls, step: int, score: Expectation, previous: "Trial | None") -> "Trial":
+    def decide(
+        cls, step: int, score: Expectation, previous: "Trial | None"
+    ) -> "Trial":
         if step <= (previous.step if previous else 0) or not all(
             isfinite(x) and 0 <= x <= 1
-            for x in (score.relevance, score.fluency, score.language, score.repetition)
+            for x in (
+                score.relevance,
+                score.fluency,
+                score.language,
+                score.repetition,
+            )
         ):
             raise ValueError("Invalid response observation")
         before = previous.after if previous else Adjustment()
@@ -61,7 +68,11 @@ class Trial:
                 or score.language < reference.language - 0.04
             )
             if rollback:
-                after = previous.before if previous.before != before else Adjustment()
+                after = (
+                    previous.before
+                    if previous.before != before
+                    else Adjustment()
+                )
         return cls(step, score, score.quality, before, after, rollback)
 
 
@@ -120,16 +131,25 @@ class Regulator:
         lags: list[int],
         span: int,
     ) -> None:
-        if len(history.active) != len(self.targets) or len(history.matches) < span:
+        if (
+            len(history.active) != len(self.targets)
+            or len(history.matches) < span
+        ):
             raise ValueError("Incomplete observation window")
-        similarity = cosine_similarity(self.questions[rows], vectors, dim=1).clamp(0, 1)
+        similarity = cosine_similarity(
+            self.questions[rows], vectors, dim=1
+        ).clamp(0, 1)
         recent = torch.stack(history.matches[-span:]).gt(0).float().mean(0)
         readings = torch.stack((similarity, recent[rows]), 1).tolist()
         settings = []
-        for i, text, (meaning, repeats) in zip(rows, texts, readings, strict=True):
+        for i, text, (meaning, repeats) in zip(
+            rows, texts, readings, strict=True
+        ):
             scores = self._score(i, text, meaning, repeats, lags[i] > 0)
             log = self.trials[i]
-            trial = Trial.decide(history.step, scores, log[-1] if log else None)
+            trial = Trial.decide(
+                history.step, scores, log[-1] if log else None
+            )
             log.append(trial)
             settings.append((trial.after.scale, trial.after.mix))
         values = self.scale.new_tensor(settings)

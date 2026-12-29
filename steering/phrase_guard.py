@@ -74,10 +74,12 @@ class PhraseGuard:
             active = active & self.enabled
         if history.step <= self.span:
             return torch.zeros_like(history.lag)
-        tokens = history.tokens[:, -(history.horizon + self.span) :]
-        spans = tokens.unfold(1, self.span, 1)
+        span = self.span
+        window = history.horizon + span
+        tokens = history.tokens[:, -window:]
+        spans = tokens.unfold(1, span, 1)
         matched = spans[:, :-1].eq(spans[:, -1:]).all(2)
-        following = tokens[:, self.span :]
+        following = tokens[:, span:]
         eligible = matched & self.words[following.clamp_min(0)]
         delay = eligible.flip(1).int().argmax(1) + 1
         return torch.where(active & eligible.any(1), delay, 0)

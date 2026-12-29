@@ -36,7 +36,9 @@ class Deployment:
         batch: int,
         limit: int,
     ) -> None:
-        submission = Submission(out, track, self.runner.portfolio.model.value, METHOD)
+        submission = Submission(
+            out, track, self.runner.portfolio.model.value, METHOD
+        )
         monitor = Monitor(reports)
         questions: dict[tuple[str, str], list[str]] = {
             pair: [] for pair in schedule.pairs
@@ -54,7 +56,8 @@ class Deployment:
                     questions[q.pair].append(q.text)
                     answers[q.pair].append(text)
                 (reports / stage / "decisions.json").write_text(
-                    json.dumps(response.traces, allow_nan=False), encoding="utf-8"
+                    json.dumps(response.traces, allow_nan=False),
+                    encoding="utf-8",
                 )
                 if response.work is not None:
                     (reports / stage / "encoding.json").write_text(
@@ -92,10 +95,18 @@ class Deployment:
             )
             encoder = Encoder.load(device)
             base = Portfolio.load(
-                model, precision, folder / "routes.json", folder / "probes", encoder
+                model,
+                precision,
+                folder / "routes.json",
+                folder / "probes",
+                encoder,
             )
-            if set(schedule.pairs) - set(base.evidence).intersection(predictor.pairs):
-                raise ValueError("Bundle does not cover the requested language pairs")
+            if set(schedule.pairs) - set(base.evidence).intersection(
+                predictor.pairs
+            ):
+                raise ValueError(
+                    "Bundle does not cover the requested language pairs"
+                )
             transfer = KnowledgeTransfer.fit(base, profiles)
             echo = (
                 EchoPolicy(EchoBank.load(echo_path, precision, device))
@@ -165,19 +176,29 @@ class Preparation:
         with Monitor(self.out).stage("training"):
             device = torch.device("cpu")
             encoder = Encoder.load(device)
-            profiles = Profiles.load(self.profiles, self.model, self.precision, device)
+            profiles = Profiles.load(
+                self.profiles, self.model, self.precision, device
+            )
             portfolio = Portfolio.load(
                 self.model, self.precision, self.routes, self.probes, encoder
             )
             samples = AnswerSample.read(
-                self.model, self.precision, self.scores, self.answers, range(self.count)
+                self.model,
+                self.precision,
+                self.scores,
+                self.answers,
+                range(self.count),
             )
-            predictor = AnswerModel.fit(self.model, self.precision, samples, encoder)
+            predictor = AnswerModel.fit(
+                self.model, self.precision, samples, encoder
+            )
             if set(portfolio.evidence) != set(predictor.pairs):
                 raise ValueError("Inconsistent calibration coverage")
             atlas = Atlas.rank(profiles, 64)
             predictor.save(self.out / "answer.safetensors")
-            profiles.save(self.out / "profiles.safetensors", self.model, self.precision)
+            profiles.save(
+                self.out / "profiles.safetensors", self.model, self.precision
+            )
             data = json.loads(self.routes.read_text(encoding="utf-8"))
             data["precision"] = self.precision.value
             (self.out / "routes.json").write_text(

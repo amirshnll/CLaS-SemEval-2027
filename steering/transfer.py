@@ -43,7 +43,9 @@ class Source:
         if (
             len(sizes) != 1
             or min(sizes) < 2
-            or any(len(set(items)) != len(items) for items in questions.values())
+            or any(
+                len(set(items)) != len(items) for items in questions.values()
+            )
         ):
             raise ValueError(
                 "Provide the same number of unique prompts for each language"
@@ -69,11 +71,16 @@ class Source:
         states: dict[str, dict[int, Tensor]] = {}
         block = 40 // size
         for start in range(0, len(codes), block):
-            group = codes[start : start + block]
-            tokens = runtime.encode([text for code in group for text in prompts[code]])
+            stop = start + block
+            group = codes[start:stop]
+            tokens = runtime.encode(
+                [text for code in group for text in prompts[code]]
+            )
             answers = runtime.decode(runtime.decoder.generate(tokens, limit))
             for i, code in enumerate(group):
-                anchors[code] = encoder.anchor(answers[i * size : (i + 1) * size])
+                first = i * size
+                last = first + size
+                anchors[code] = encoder.anchor(answers[first:last])
         terminal = None
         for code in codes:
             texts = training.lines(code)[:32]
@@ -85,7 +92,9 @@ class Source:
             if terminal is not None and not torch.equal(terminal, suffix):
                 raise ValueError("Incompatible templates across languages")
             terminal = suffix
-            states[code] = Transition.collect(runtime.decoder, tokens, layers, width)
+            states[code] = Transition.collect(
+                runtime.decoder, tokens, layers, width
+            )
         return cls(prompts, anchors, states, limit)
 
     def options(self, s: str, t: str, base: Prefix) -> list[Alternative]:
@@ -136,13 +145,17 @@ class Transfer:
         for _, items in groupby(sorted(jobs, key=layer), key=layer):
             rows = list(items)
             for i in range(0, len(rows), count):
-                yield rows[i : i + count]
+                stop = i + count
+                yield rows[i:stop]
 
     def evaluate(self, group: list[Alternative]) -> list[Review]:
-        lines = [text for c in group for text in self.source.questions[c.source]]
+        lines = [
+            text for c in group for text in self.source.questions[c.source]
+        ]
         count = len(lines) // len(group)
         pulses = PulseBatch.paired(
-            self.runtime.encode(lines), [c.prefix for c in group for _ in range(count)]
+            self.runtime.encode(lines),
+            [c.prefix for c in group for _ in range(count)],
         )
         decoder = self.runtime.decoder
         with pulses.apply(decoder.layer(group[0].prefix.layer).block):
@@ -155,7 +168,9 @@ class Transfer:
             metrics = self.source.references[c.source].compare(
                 answers[span], vectors[span]
             )
-            labels = [self.detector.identify(a) == c.target for a in answers[span]]
+            labels = [
+                self.detector.identify(a) == c.target for a in answers[span]
+            ]
             rows = tuple(
                 Assessment(hit, score)
                 for hit, score in zip(labels, metrics, strict=True)
@@ -184,9 +199,12 @@ class Transfer:
             if not isinstance(initial, Prefix):
                 raise TypeError("Expected a compact reference plan")
             jobs.extend(self.source.options(s, t, initial))
-        table: dict[tuple[str, str], dict[str, Review]] = {pair: {} for pair in pairs}
+        table: dict[tuple[str, str], dict[str, Review]] = {
+            pair: {} for pair in pairs
+        }
         for n, group in enumerate(
-            self.groups(jobs, self.source.width(self.source.questions), batch), 1
+            self.groups(jobs, self.source.width(self.source.questions), batch),
+            1,
         ):
             for job, r in zip(group, self.evaluate(group), strict=True):
                 table[job.source, job.target][job.method] = r
@@ -198,7 +216,10 @@ class Transfer:
         for s, t in pairs:
             key = model.identity(s, t, precision)
             scores = table[s, t]
-            ratings = [scores["base"], *[v for k, v in scores.items() if k != "base"]]
+            ratings = [
+                scores["base"],
+                *[v for k, v in scores.items() if k != "base"],
+            ]
             selected = self.choose(ratings)
             changes += int(selected.name != "base")
             dest.save_prefix(key, choices[s, t, selected.name])
@@ -220,7 +241,9 @@ def main() -> None:
     )
     parser.add_argument("--precision", type=Precision, default=Precision.BF16)
     parser.add_argument("--device", type=int, default=0)
-    parser.add_argument("--t3-target", default="ja", choices=["ja", "de", "ru"])
+    parser.add_argument(
+        "--t3-target", default="ja", choices=["ja", "de", "ru"]
+    )
     parser.add_argument("--base", type=Path, required=True)
     parser.add_argument("--plans", type=Path, required=True)
     parser.add_argument("--reports", type=Path, required=True)
@@ -234,12 +257,16 @@ def main() -> None:
     device = torch.device("cuda", args.device)
     coverage = Coverage(args.t3_target)
     with monitor.stage("setup"):
-        runtime = Runtime.load(model.value, model.revision, args.precision, device)
+        runtime = Runtime.load(
+            model.value, model.revision, args.precision, device
+        )
         detector = Detector.load()
         encoder = Encoder.load(device)
         (args.reports / "run.json").write_text(
             json.dumps(
-                vars(args) | {"revision": model.revision}, default=str, indent=2
+                vars(args) | {"revision": model.revision},
+                default=str,
+                indent=2,
             ),
             encoding="utf-8",
         )

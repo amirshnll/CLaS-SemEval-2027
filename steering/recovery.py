@@ -66,9 +66,13 @@ class Memory:
         indices = torch.arange(len(history.active), device=direction.device)
         capacity = max(history.horizon, history.span + 1)
         if state is None:
-            initial = direction.new_zeros((capacity, len(indices), direction.size(-1)))
+            initial = direction.new_zeros(
+                (capacity, len(indices), direction.size(-1))
+            )
             state = MemoryState(
-                initial, torch.zeros_like(initial[0]), direction.new_zeros(len(indices))
+                initial,
+                torch.zeros_like(initial[0]),
+                direction.new_zeros(len(indices)),
             )
         buffer, average, counts = state.buffer, state.average, state.counts
 
@@ -82,7 +86,11 @@ class Memory:
             if output.shape != (len(indices), 1, direction.size(-1)):
                 raise ValueError("Expected one cached state per response")
             x = output[:, 0].float()
-            delay = self.phrases.delays(history) if self.phrases is not None else None
+            delay = (
+                self.phrases.delays(history)
+                if self.phrases is not None
+                else None
+            )
             lag = (
                 history.lag
                 if delay is None
@@ -100,11 +108,14 @@ class Memory:
                     correction,
                 )
             if self.stable:
-                clear = (history.step - history.last > history.span) & history.active
+                clear = (
+                    history.step - history.last > history.span
+                ) & history.active
                 counts.add_(clear.float())
                 rate = clear.float() / counts.clamp(1, 64)
                 average.lerp_(
-                    buffer[(history.step - history.span) % capacity], rate[:, None]
+                    buffer[(history.step - history.span) % capacity],
+                    rate[:, None],
                 )
             else:
                 average.lerp_(x, 1 / min(64, history.step))
@@ -221,7 +232,11 @@ class Recovery:
         def edit(
             module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
         ) -> Tensor:
-            scale = self.scale(history, controller) if shared is None else shared.read()
+            scale = (
+                self.scale(history, controller)
+                if shared is None
+                else shared.read()
+            )
             if feedback is not None:
                 scale = feedback.adjust(history, output, update, scale)
             change = (scale[:, None] * update)[:, None]
@@ -231,7 +246,9 @@ class Recovery:
                 and feedback.context is not None
             ):
                 if feedback.context.shape != output.shape[:2]:
-                    raise ValueError("Prompt activations and context weights disagree")
+                    raise ValueError(
+                        "Prompt activations and context weights disagree"
+                    )
                 change = change * feedback.context[:, :, None]
             return output + change.to(output.dtype)
 
@@ -259,7 +276,9 @@ class Recovery:
         if neurons is not None and (
             feedback is None or feedback.scale is not neurons.regulator.scale
         ):
-            raise ValueError("Neuron and residual feedback must share a regulator")
+            raise ValueError(
+                "Neuron and residual feedback must share a regulator"
+            )
         if feedback is not None and (
             controller is not None or option.method not in {"stream", "fixed"}
         ):
@@ -269,8 +288,12 @@ class Recovery:
         ):
             raise ValueError("Mixed batches require per-question choices")
         if probe is not None and not self.escape:
-            raise ValueError("Impact prediction requires a repetition intervention")
-        if controller is not None and not controller.policy.supports(option.method):
+            raise ValueError(
+                "Impact prediction requires a repetition intervention"
+            )
+        if controller is not None and not controller.policy.supports(
+            option.method
+        ):
             raise ValueError(
                 "Expected continuous steering or a multi-token base forecast"
             )
@@ -281,9 +304,13 @@ class Recovery:
         config = decoder.model.generation_config
         eos = config.eos_token_id if config is not None else None
         stops = (
-            set(eos if isinstance(eos, list) else [eos]) if eos is not None else set()
+            set(eos if isinstance(eos, list) else [eos])
+            if eos is not None
+            else set()
         )
-        history = self.history(len(batch.ids), runtime.device, stops, controller)
+        history = self.history(
+            len(batch.ids), runtime.device, stops, controller
+        )
         gains = torch.ones(len(batch.ids), device=runtime.device)
         updates: dict[int, Tensor] = {}
         if choices is not None:
@@ -293,11 +320,15 @@ class Recovery:
                 or controller is not None
                 or option.method != "stream"
                 or any(
-                    c.method != "stream" or c.layer >= decoder.depth or c.final != 1.0
+                    c.method != "stream"
+                    or c.layer >= decoder.depth
+                    or c.final != 1.0
                     for c in choices
                 )
             ):
-                raise ValueError("Expected one continuous steering choice per question")
+                raise ValueError(
+                    "Expected one continuous steering choice per question"
+                )
             layers = {c.layer for c in choices}
             factors = correction.gains(batch, layers)
             strength = gains.new_tensor([c.strength for c in choices])
@@ -308,7 +339,9 @@ class Recovery:
                 gains = torch.where(selected, factors[index], gains)
                 scale = torch.where(selected, factors[index], 0.0)
                 updates[index] = (
-                    scale[:, None] * correction.difference(index) * strength[:, None]
+                    scale[:, None]
+                    * correction.difference(index)
+                    * strength[:, None]
                 )
         elif option.method not in {"base", "fixed"}:
             gains = correction.gains(batch, {option.layer})[option.layer]
@@ -328,7 +361,8 @@ class Recovery:
                 or any(index > escape_layer for index in updates)
             ):
                 raise ValueError(
-                    "The forecast needs continuous steering before the intervention"
+                    "The forecast needs continuous "
+                    "steering before the intervention"
                 )
             preview = PairedRollout(decoder, escape_layer, batch.mask)
         memory_state = None
@@ -338,7 +372,9 @@ class Recovery:
                     echo.attach(decoder.layer(echo.layer).block, history)
                 )
             stack.enter_context(
-                history.track(decoder.model.get_submodule("model.embed_tokens"))
+                history.track(
+                    decoder.model.get_submodule("model.embed_tokens")
+                )
             )
             if neurons is not None:
                 stack.enter_context(neurons.attach(decoder, history))
@@ -362,7 +398,9 @@ class Recovery:
                         )
                     )
             else:
-                if self.sustain != 1.0 or isinstance(correction, PairDirections):
+                if self.sustain != 1.0 or isinstance(
+                    correction, PairDirections
+                ):
                     raise ValueError("Tapering requires continuous steering")
                 stack.enter_context(correction.apply(batch, option, gains))
             if self.contrast:
@@ -375,7 +413,9 @@ class Recovery:
                     self.short_cycles,
                     phrases,
                 )
-                state = stack.enter_context(memory.attach(decoder.layer(layer).block))
+                state = stack.enter_context(
+                    memory.attach(decoder.layer(layer).block)
+                )
                 memory_state = (memory, state)
             if self.escape:
                 axis = correction.difference(escape_layer)
@@ -433,18 +473,26 @@ class Continuation:
     def resume(
         self, decoder: Decoder, history: Recurrence, rows: Tensor
     ) -> Iterator[None]:
-        switches = torch.arange(len(rows), device=rows.device).remainder(2).bool()
+        switches = (
+            torch.arange(len(rows), device=rows.device).remainder(2).bool()
+        )
         with ExitStack() as stack:
             if self.echo is not None:
                 echo = self.echo.fork(rows)
                 stack.enter_context(
                     echo.attach(decoder.layer(echo.layer).block, history)
                 )
-            feedback = self.feedback.fork(rows) if self.feedback is not None else None
+            feedback = (
+                self.feedback.fork(rows) if self.feedback is not None else None
+            )
             if self.neurons is not None:
-                stack.enter_context(self.neurons.attach(decoder, history, rows))
+                stack.enter_context(
+                    self.neurons.attach(decoder, history, rows)
+                )
             shared = (
-                StepScale(self.recovery, history) if len(self.updates) > 1 else None
+                StepScale(self.recovery, history)
+                if len(self.updates) > 1
+                else None
             )
             for layer, update in self.updates.items():
                 stack.enter_context(

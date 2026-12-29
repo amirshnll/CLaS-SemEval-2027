@@ -106,7 +106,9 @@ class Archive:
             proof: dict[str, object] = {
                 "stamp": stamp,
                 "identity": asdict(key),
-                "sha256": hashlib.sha256((temp / name).read_bytes()).hexdigest(),
+                "sha256": hashlib.sha256(
+                    (temp / name).read_bytes()
+                ).hexdigest(),
             }
             if readings is None:
                 proof["multipliers"] = gains
@@ -143,11 +145,14 @@ class RouteBook:
                 or self.recovery.get(pair) != impact.recovery
             ):
                 raise ValueError(
-                    "Impact data requires the same steering and recovery settings"
+                    "Impact data requires the same "
+                    "steering and recovery settings"
                 )
         for pair, config in self.recovery.items():
             if pair in self.feedback or pair not in self.options:
-                raise ValueError("Recovery requires one unambiguous steering option")
+                raise ValueError(
+                    "Recovery requires one unambiguous steering option"
+                )
             if (
                 self.options[pair].method not in {"stream", "fixed"}
                 and config.sustain != 1.0
@@ -163,7 +168,9 @@ class RouteBook:
                 )
                 or pair != (forecast.identity.source, forecast.identity.target)
             ):
-                raise ValueError("Exit control requires compatible recovery and model")
+                raise ValueError(
+                    "Exit control requires compatible recovery and model"
+                )
 
     def get(self, source: str, target: str) -> Option:
         return self.options[source, target]
@@ -180,13 +187,17 @@ class RouteBook:
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("method", "routed") != method:
             raise ValueError("Wrong method for these routes")
-        settings = json.loads(path.with_name("run.json").read_text(encoding="utf-8"))
+        settings = json.loads(
+            path.with_name("run.json").read_text(encoding="utf-8")
+        )
         if (data["model"], data["revision"], settings["precision"]) != (
             model.value,
             model.revision,
             precision.value,
         ):
-            raise ValueError("Wrong model, revision or precision for these routes")
+            raise ValueError(
+                "Wrong model, revision or precision for these routes"
+            )
         options = {}
         policies: dict[Pair, dict[str, object]] = {}
         recovery: dict[Pair, Recovery] = {}
@@ -216,7 +227,9 @@ class RouteBook:
             if impact is not None:
                 if method != "predictive" or not isinstance(impact, dict):
                     raise ValueError("Invalid impact configuration")
-                impacts[s, t] = ImpactPlan.read(impact, model.identity(s, t, precision))
+                impacts[s, t] = ImpactPlan.read(
+                    impact, model.identity(s, t, precision)
+                )
             forecast = data["routes"][k].get("exit")
             if forecast is not None:
                 if method != "predictive" or not isinstance(forecast, dict):
@@ -233,7 +246,9 @@ class RouteBook:
                     raise ValueError(
                         "Feedback requires the calibrated reference direction"
                     )
-                policies[s, t] = EffectModel.read(policy, torch.device("cpu")).export()
+                policies[s, t] = EffectModel.read(
+                    policy, torch.device("cpu")
+                ).export()
         return cls(options, policies, recovery, forecasts, impacts)
 
 
@@ -274,17 +289,26 @@ class Campaign:
         if self.routes is not None:
             data["option"] = asdict(self.routes.get(key.source, key.target))
             if (key.source, key.target) in self.routes.impacts:
-                data["impact"] = asdict(self.routes.impacts[key.source, key.target])
+                data["impact"] = asdict(
+                    self.routes.impacts[key.source, key.target]
+                )
             if (key.source, key.target) in self.routes.recovery:
                 recovery = asdict(self.routes.recovery[key.source, key.target])
-                for setting in ("min_matches", "patience", "escape", "short_cycles"):
+                for setting in (
+                    "min_matches",
+                    "patience",
+                    "escape",
+                    "short_cycles",
+                ):
                     if not recovery[setting]:
                         recovery.pop(setting)
                 data["recovery"] = recovery
             if (key.source, key.target) in self.routes.feedback:
                 data["feedback"] = self.routes.feedback[key.source, key.target]
             if (key.source, key.target) in self.routes.forecasts:
-                forecast = asdict(self.routes.forecasts[key.source, key.target])
+                forecast = asdict(
+                    self.routes.forecasts[key.source, key.target]
+                )
                 if forecast["policy"]["horizon"] == 1:
                     forecast["policy"].pop("horizon")
                 if not forecast["policy"]["filtered"]:
@@ -292,10 +316,14 @@ class Campaign:
                 if forecast["policy"]["preview"] is None:
                     forecast["policy"].pop("preview")
                 data["exit"] = forecast
-            data["plan"] = hashlib.sha256(self.plans.path(key).read_bytes()).hexdigest()
+            data["plan"] = hashlib.sha256(
+                self.plans.path(key).read_bytes()
+            ).hexdigest()
         if isinstance(self.reference, DiffMean):
             data["diffmean"] = asdict(self.reference)
-        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        return hashlib.sha256(
+            json.dumps(data, sort_keys=True).encode()
+        ).hexdigest()
 
     @torch.inference_mode()
     def generate(
@@ -327,7 +355,8 @@ class Campaign:
                     or self.limit != 1024
                 ):
                     raise ValueError(
-                        "Impact estimation requires the calibrated generation settings"
+                        "Impact estimation requires the "
+                        "calibrated generation settings"
                     )
                 rule = impact.build(self.runtime.device, questions)
                 horizon = impact.horizon
@@ -355,12 +384,16 @@ class Campaign:
                     )
             params = self.routes.feedback.get((key.source, key.target))
             if params is not None:
-                feedback = Feedback(EffectModel.read(params, self.runtime.device))
+                feedback = Feedback(
+                    EffectModel.read(params, self.runtime.device)
+                )
             plan = self.plans.resolve(key, self.runtime.device)
             correction = Correction(
                 self.runtime, self.profiles, key.source, key.target, plan
             )
         for start in range(0, len(questions), self.batch):
+            stop = start + self.batch
+            batch_questions = questions[start:stop]
             if feedback is not None:
                 runner = Branches(
                     self.runtime,
@@ -370,19 +403,21 @@ class Campaign:
                     DiffMean.for_model(self.model),
                 )
                 continuation = runner.generate(
-                    questions[start : start + self.batch], feedback, self.limit
+                    batch_questions, feedback, self.limit
                 )
                 responses.extend(self.runtime.decode(continuation.tokens))
                 multipliers.extend(continuation.frames[0].scale.tolist())
                 if readings is not None:
                     readings.extend(continuation.readings())
                 continue
-            tokens = self.runtime.encode(questions[start : start + self.batch])
+            tokens = self.runtime.encode(batch_questions)
             if self.routes is not None and correction is not None:
                 option = self.routes.get(key.source, key.target)
                 recovery = self.routes.recovery.get((key.source, key.target))
                 if recovery is None:
-                    ids, gains = correction.generate(tokens, option, self.limit)
+                    ids, gains = correction.generate(
+                        tokens, option, self.limit
+                    )
                 else:
                     watch = (
                         ExitController(probe, forecast.policy, cues)
@@ -392,9 +427,7 @@ class Campaign:
                     gate: ImpactProbe | None = None
                     choices = None
                     if engine is not None:
-                        adaptive = engine.probe(
-                            questions[start : start + self.batch], tokens
-                        )
+                        adaptive = engine.probe(batch_questions, tokens)
                         gate = adaptive
                         choices = adaptive.options
                     elif rule is not None:
@@ -414,7 +447,9 @@ class Campaign:
                         if isinstance(gate, GuidedProbe):
                             impacts.extend(gate.receipts())
                         else:
-                            impacts.extend(asdict(item) for item in gate.records())
+                            impacts.extend(
+                                asdict(item) for item in gate.records()
+                            )
                     if watch is not None and exits is not None:
                         exits.extend(watch.readings())
                     ids, gains = run.tokens, run.gains
@@ -432,7 +467,9 @@ class Campaign:
             responses.extend(self.runtime.decode(ids))
         return responses, multipliers
 
-    def run(self, suite: Suite, pairs: list[Pair], data: Corpus, out: Path) -> None:
+    def run(
+        self, suite: Suite, pairs: list[Pair], data: Corpus, out: Path
+    ) -> None:
         for i, pair in enumerate(pairs, 1):
             source, target = pair
             key = self.model.identity(source, target, self.precision)
@@ -451,14 +488,17 @@ class Campaign:
                     else None
                 )
                 recovery = (
-                    self.routes.recovery.get(pair) if self.routes is not None else None
+                    self.routes.recovery.get(pair)
+                    if self.routes is not None
+                    else None
                 )
                 recurrences: list[list[int]] | None = (
                     [] if recovery is not None else None
                 )
                 exits: ExitTrace | None = (
                     []
-                    if self.routes is not None and pair in self.routes.forecasts
+                    if self.routes is not None
+                    and pair in self.routes.forecasts
                     else None
                 )
                 impacts: ImpactTrace | None = (
@@ -487,7 +527,9 @@ class Campaign:
                     "pair": key.pair,
                     "answers": len(replies),
                     "seconds": monotonic() - start,
-                    "peak_bytes": torch.cuda.max_memory_allocated(self.runtime.device),
+                    "peak_bytes": torch.cuda.max_memory_allocated(
+                        self.runtime.device
+                    ),
                 }
                 (out / key.pair / "generation.json").write_text(
                     json.dumps(info, indent=2), encoding="utf-8"
@@ -500,7 +542,9 @@ def main() -> None:
     parser.add_argument("--model", required=True, type=Model)
     parser.add_argument("--precision", type=Precision, default=Precision.BF16)
     parser.add_argument(
-        "--method", required=True, choices=["routed", "predictive", "diffmean", "lape"]
+        "--method",
+        required=True,
+        choices=["routed", "predictive", "diffmean", "lape"],
     )
     parser.add_argument("--profiles", required=True, type=Path)
     parser.add_argument("--plans", type=Path, default=Path("plans"))
@@ -509,8 +553,12 @@ def main() -> None:
     parser.add_argument("--reports", required=True, type=Path)
     parser.add_argument("--questions-dir", required=True, type=Path)
     parser.add_argument("--device", type=int, default=0)
-    parser.add_argument("--track", required=True, choices=["t1", "t2", "t3", "all"])
-    parser.add_argument("--t3-target", default="ja", choices=["ja", "de", "ru"])
+    parser.add_argument(
+        "--track", required=True, choices=["t1", "t2", "t3", "all"]
+    )
+    parser.add_argument(
+        "--t3-target", default="ja", choices=["ja", "de", "ru"]
+    )
     parser.add_argument("--source")
     parser.add_argument("--target")
     parser.add_argument("--batch", type=int, default=35)
@@ -526,7 +574,9 @@ def main() -> None:
     if not pairs or (args.method in {"routed", "predictive"}) != (
         args.routes is not None
     ):
-        raise ValueError("Check language selection and supply routes only for V6 or V7")
+        raise ValueError(
+            "Check language selection and supply routes only for V6 or V7"
+        )
     Settings(
         model, args.precision, Campaign.track(suite, pairs[0]), args.batch
     ).validate_limit(args.limit)
@@ -535,7 +585,9 @@ def main() -> None:
     with Monitor(root).stage("setup"):
         profiles = Profiles.load(args.profiles, model, args.precision, device)
         fingerprint = hashlib.sha256(args.profiles.read_bytes()).hexdigest()
-        runtime = Runtime.load(model.value, model.revision, args.precision, device)
+        runtime = Runtime.load(
+            model.value, model.revision, args.precision, device
+        )
         routes = None
         reference: DiffMean | Lape | None = None
         if args.method in {"routed", "predictive"}:
@@ -563,7 +615,8 @@ def main() -> None:
         )
         (root / "run.json").write_text(
             json.dumps(
-                vars(args) | {"revision": model.revision, "fingerprint": fingerprint},
+                vars(args)
+                | {"revision": model.revision, "fingerprint": fingerprint},
                 default=str,
                 indent=2,
             ),

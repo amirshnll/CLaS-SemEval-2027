@@ -20,7 +20,8 @@ class Opening:
 
     def __post_init__(self) -> None:
         if not -1 <= self.similarity <= 1 or not all(
-            0 <= value <= 1 for value in (self.repetition, self.missing_numbers)
+            0 <= value <= 1
+            for value in (self.repetition, self.missing_numbers)
         ):
             raise ValueError("Invalid opening evidence")
 
@@ -39,9 +40,9 @@ class Opening:
             or len(prompts) != len(answers)
         ):
             raise ValueError("Expected paired question and opening vectors")
-        similarity = cosine_similarity(questions.float(), answers.float(), dim=1).clamp(
-            -1, 1
-        )
+        similarity = cosine_similarity(
+            questions.float(), answers.float(), dim=1
+        ).clamp(-1, 1)
         return [
             cls(
                 detector.identify(text)
@@ -61,7 +62,9 @@ class Opening:
 class BoundaryPolicy:
     target: str
     width: ClassVar[int] = 128
-    envelope: ClassVar[Envelope] = Envelope(opening=0.8, sustain=0.2, context=0.0)
+    envelope: ClassVar[Envelope] = Envelope(
+        opening=0.8, sustain=0.2, context=0.0
+    )
 
     @property
     def option(self) -> Option:

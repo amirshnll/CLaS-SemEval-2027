@@ -27,17 +27,25 @@ class Review:
         offset = 0
         for path in paths:
             items = cls.read(path)
-            tasks.extend(replace(item, index=offset + item.index) for item in items)
+            tasks.extend(
+                replace(item, index=offset + item.index) for item in items
+            )
             offset += items[-1].index + 1
         return tasks
 
     @classmethod
     def read(cls, path: Path) -> list["Review"]:
         data = json.loads(path.read_text(encoding="utf-8"))
-        src, tgt = get(data["source_language"]).name, get(data["target_language"]).name
+        src, tgt = (
+            get(data["source_language"]).name,
+            get(data["target_language"]).name,
+        )
         items = []
         for i, row in enumerate(data["results"]):
-            if row["question_idx"] != i or row["input"] != row["original_prompt"]:
+            if (
+                row["question_idx"] != i
+                or row["input"] != row["original_prompt"]
+            ):
                 raise ValueError(f"Unexpected question at {i}")
             user = JUDGE_USER.format(
                 source=src,
@@ -78,11 +86,18 @@ class Batch:
     def partition(
         lengths: Sequence[int], size: int, budget: int
     ) -> Iterator[list[int]]:
-        if size < 1 or not lengths or not 0 < min(lengths) <= max(lengths) <= budget:
+        if (
+            size < 1
+            or not lengths
+            or not 0 < min(lengths) <= max(lengths) <= budget
+        ):
             raise ValueError("Invalid batch size or sequence lengths")
         batch: list[int] = []
         for index in sorted(range(len(lengths)), key=lambda i: lengths[i]):
-            if len(batch) == size or (len(batch) + 1) * lengths[index] > budget:
+            if (
+                len(batch) == size
+                or (len(batch) + 1) * lengths[index] > budget
+            ):
                 yield batch
                 batch = []
             batch.append(index)
@@ -99,7 +114,11 @@ class Judge:
     revision: ClassVar[str] = "b968826d9c46dd6066d109eabc6255188de91218"
 
     def run(self, path: Path | Sequence[Path], out: Path) -> None:
-        jobs = Review.read(path) if isinstance(path, Path) else Review.combine(path)
+        jobs = (
+            Review.read(path)
+            if isinstance(path, Path)
+            else Review.combine(path)
+        )
         tokenizer = self.runtime.tokenizer
         prompts = [
             str(
@@ -114,7 +133,9 @@ class Judge:
         ]
         lengths = [
             len(ids)
-            for ids in tokenizer(prompts, add_special_tokens=False)["input_ids"]
+            for ids in tokenizer(prompts, add_special_tokens=False)[
+                "input_ids"
+            ]
         ]
         count = 0
         with out.open("x", encoding="utf-8") as file:

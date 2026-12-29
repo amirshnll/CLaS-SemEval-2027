@@ -18,10 +18,14 @@ class PairDirections:
 
     def __post_init__(self) -> None:
         if not self.pairs or any(
-            s == t or s not in self.profiles.codes or t not in self.profiles.codes
+            s == t
+            or s not in self.profiles.codes
+            or t not in self.profiles.codes
             for s, t in self.pairs
         ):
-            raise ValueError("Expected a distinct source and target per question")
+            raise ValueError(
+                "Expected a distinct source and target per question"
+            )
 
     def endpoints(self, data: Tensor, layer: int) -> tuple[Tensor, Tensor]:
         source, target = zip(*self.pairs, strict=True)
@@ -37,7 +41,10 @@ class PairDirections:
     @torch.inference_mode()
     def gains(self, batch: Tokens, layers: set[int]) -> dict[int, Tensor]:
         width = self.profiles.boundary.size(2)
-        if len(batch.ids) != len(self.pairs) or Transition.width(batch) < width:
+        if (
+            len(batch.ids) != len(self.pairs)
+            or Transition.width(batch) < width
+        ):
             raise ValueError("Missing or incompatible language templates")
         result: dict[int, Tensor] = {}
         with ExitStack() as stack:
@@ -51,12 +58,12 @@ class PairDirections:
                 ) -> None:
                     source, target = self.endpoints(self.profiles.boundary, i)
                     difference = target - source
-                    distance = ((output[:, -width:].float() - source) * difference).sum(
+                    distance = (
+                        (output[:, -width:].float() - source) * difference
+                    ).sum((1, 2))
+                    progress = distance / difference.square().sum(
                         (1, 2)
-                    )
-                    progress = distance / difference.square().sum((1, 2)).clamp_min(
-                        1e-8
-                    )
+                    ).clamp_min(1e-8)
                     result[i] = (1.0 - progress * 0.65).clamp(0.5, 1.35)
 
                 block = self.runtime.decoder.layer(index).block

@@ -30,7 +30,9 @@ from steering.store import PlanStore
 class Candidates:
     model: Model
 
-    def options(self, current: Option, scores: dict[Option, float]) -> list[Option]:
+    def options(
+        self, current: Option, scores: dict[Option, float]
+    ) -> list[Option]:
         if (
             current not in scores
             or len(scores) < 2
@@ -39,11 +41,16 @@ class Candidates:
             raise ValueError("Missing or invalid historical comparison")
         fixed = DiffMean.for_model(self.model)
         reference = Option("fixed", fixed.layer, fixed.strength)
-        alternative = max((o for o in scores if o != current), key=scores.__getitem__)
+        alternative = max(
+            (o for o in scores if o != current), key=scores.__getitem__
+        )
         return list(dict.fromkeys([current, reference, alternative]))
 
     def recover(
-        self, current: Option, layer: int, history: dict[str, list[dict[str, object]]]
+        self,
+        current: Option,
+        layer: int,
+        history: dict[str, list[dict[str, object]]],
     ) -> list[Option]:
         grid = {o.name: o for o in Selection.grid(self.model, layer)}
         scores: dict[Option, float] = {}
@@ -53,7 +60,9 @@ class Candidates:
                 raise ValueError("Missing confirmation evidence")
             option = grid[str(entry["name"])]
             scores[option] = fmean(
-                Reselection.utility(Assessment(r["hit"], Fidelity(**r["fidelity"])))
+                Reselection.utility(
+                    Assessment(r["hit"], Fidelity(**r["fidelity"]))
+                )
                 for r in rows
             )
         return self.options(current, scores)
@@ -96,7 +105,8 @@ class Retuning:
         runtime = self.correction.runtime
         answers: list[str] = []
         for start in range(0, len(questions), self.batch):
-            tokens = runtime.encode(questions[start : start + self.batch])
+            stop = start + self.batch
+            tokens = runtime.encode(questions[start:stop])
             if option is None:
                 ids = runtime.decoder.generate(tokens, limit)
             else:
@@ -109,7 +119,9 @@ class Retuning:
         self, questions: list[str], options: list[Option], limit: int
     ) -> list[Review]:
         reference = self.encoder.anchor(self.answers(questions, limit, None))
-        evaluator = Evaluator(self.encoder, self.detector, self.correction.target)
+        evaluator = Evaluator(
+            self.encoder, self.detector, self.correction.target
+        )
         reviews = []
         for option in options:
             answers = self.answers(questions, limit, option)
@@ -136,7 +148,10 @@ class Retuning:
             "confirm": [r.report() for r in confirmed],
             "questions": {
                 k: [hashlib.sha256(q.encode()).hexdigest() for q in group]
-                for k, group in (("screen", data.screen), ("confirm", data.confirm))
+                for k, group in (
+                    ("screen", data.screen),
+                    ("confirm", data.confirm),
+                )
             },
         }
 
@@ -160,7 +175,9 @@ class Retuning:
                 json.dumps({"precision": precision.value}), encoding="utf-8"
             )
         tmp = root / "routes.tmp"
-        tmp.write_text(json.dumps(info, indent=2, allow_nan=False), encoding="utf-8")
+        tmp.write_text(
+            json.dumps(info, indent=2, allow_nan=False), encoding="utf-8"
+        )
         tmp.replace(root / "routes.json")
 
 
@@ -179,7 +196,9 @@ def main() -> None:
     model: Model = args.model
     precision: Precision = args.precision
     pairs = {s + "_to_" + t: (s, t) for s, t in Coverage(args.t3_target).pairs}
-    if not set(args.pairs) <= pairs.keys() or len(set(args.pairs)) != len(args.pairs):
+    if not set(args.pairs) <= pairs.keys() or len(set(args.pairs)) != len(
+        args.pairs
+    ):
         raise ValueError("Select distinct track pairs")
     requested = [pairs[k] for k in args.pairs]
     old = RouteBook.read(args.routes, model, precision, requested)
@@ -187,7 +206,8 @@ def main() -> None:
     questions: dict[str, Development] = {}
     for source, _ in requested:
         data = Development(
-            Corpus(args.screen).lines(source), Corpus(args.confirm).lines(source)
+            Corpus(args.screen).lines(source),
+            Corpus(args.confirm).lines(source),
         )
         Split(data).validate(
             [q for path in args.exclude for q in Corpus(path).lines(source)]
@@ -204,7 +224,9 @@ def main() -> None:
         store = PlanStore(args.plans)
         (root / "run.json").write_text(
             json.dumps(
-                vars(args) | {"revision": model.revision}, default=str, indent=2
+                vars(args) | {"revision": model.revision},
+                default=str,
+                indent=2,
             ),
             encoding="utf-8",
         )

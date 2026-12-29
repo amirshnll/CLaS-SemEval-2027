@@ -16,19 +16,27 @@ class Recurrence:
         horizon: int = 128,
         early: bool = False,
     ) -> None:
-        if min(batch, span, horizon) < 1 or early and (span < 12 or horizon < 4):
+        if (
+            min(batch, span, horizon) < 1
+            or early
+            and (span < 12 or horizon < 4)
+        ):
             raise ValueError("Invalid recurrence window")
         self.early = early
         if early:
             periods = torch.arange(1, 5, device=device)
             lengths = torch.maximum(6 - periods, 2 * periods)
-            self.ignore = torch.arange(7, -1, -1, device=device) >= lengths[:, None]
+            self.ignore = (
+                torch.arange(7, -1, -1, device=device) >= lengths[:, None]
+            )
         self.span = span
         self.horizon = horizon
         self.tokens = torch.empty(
             (batch, span + horizon), dtype=torch.long, device=device
         )
-        self.stops = torch.tensor(sorted(stops), dtype=torch.long, device=device)
+        self.stops = torch.tensor(
+            sorted(stops), dtype=torch.long, device=device
+        )
         self.reset()
 
     def reset(self) -> None:
@@ -56,10 +64,18 @@ class Recurrence:
         if self.early and self.step >= 6:
             groups = self.tokens[:, -12:].unfold(1, 8, 1)
             prior = groups[:, :-1].flip(1)
-            cycle = ((prior.eq(groups[:, -1:]) & prior.ge(0)) | self.ignore).all(2)
+            cycle = (
+                (prior.eq(groups[:, -1:]) & prior.ge(0)) | self.ignore
+            ).all(2)
             shortest = cycle.int().argmax(1) + 1
-            fallback = self.lag if self.step > self.span else torch.zeros_like(self.lag)
-            self.lag = torch.where(self.active & cycle.any(1), shortest, fallback)
+            fallback = (
+                self.lag
+                if self.step > self.span
+                else torch.zeros_like(self.lag)
+            )
+            self.lag = torch.where(
+                self.active & cycle.any(1), shortest, fallback
+            )
         if self.step > self.span or self.early:
             self.last = torch.where(self.lag > 0, self.step, self.last)
         self.matches.append(self.lag)
@@ -67,7 +83,9 @@ class Recurrence:
 
     def fork(self, rows: Tensor) -> "Recurrence":
         if rows.ndim != 1 or rows.dtype != torch.long or not rows.numel():
-            raise ValueError("Expected a nonempty selection of response indices")
+            raise ValueError(
+                "Expected a nonempty selection of response indices"
+            )
         branch = copy(self)
         branch.tokens = self.tokens.index_select(0, rows)
         branch.active = self.active.index_select(0, rows)
@@ -88,7 +106,9 @@ class Recurrence:
         ]
 
     @contextmanager
-    def track(self, embedding: nn.Module, *, resume: bool = False) -> Iterator[None]:
+    def track(
+        self, embedding: nn.Module, *, resume: bool = False
+    ) -> Iterator[None]:
         if not resume:
             self.reset()
         prefill = not resume

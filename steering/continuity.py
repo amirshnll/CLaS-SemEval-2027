@@ -23,7 +23,9 @@ class Continuity:
         return tuple(repeated)
 
     @staticmethod
-    def quality(reading: Reading, hits: tuple[bool, ...], target: str) -> float:
+    def quality(
+        reading: Reading, hits: tuple[bool, ...], target: str
+    ) -> float:
         repetition = sum(hits) / len(hits)
         return Expectation(
             max(0.0, min(1.0, reading.meaning)),
@@ -57,9 +59,9 @@ class Continuity:
         reduction = sum(before) - sum(after)
         if reduction < 0 or sum(after[-tail:]) > sum(before[-tail:]):
             return False
-        if joint and self.quality(review.treatment, after, target) <= self.quality(
-            review.control, before, target
-        ):
+        if joint and self.quality(
+            review.treatment, after, target
+        ) <= self.quality(review.control, before, target):
             return False
         improvement = review.control.echo - review.treatment.echo
         relief = control.matches - treatment.matches

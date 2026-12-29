@@ -14,18 +14,24 @@ class Refinement:
     semantic: SemanticPolicy = field(default_factory=SemanticPolicy)
 
     @classmethod
-    def fit(cls, study: PromptStudy, topics: Mapping[str, str]) -> "Refinement":
+    def fit(
+        cls, study: PromptStudy, topics: Mapping[str, str]
+    ) -> "Refinement":
         if not all(topics.get(r.question) for r in study.trials):
             raise ValueError("Missing topic for a training question")
         groups = sorted({topics[r.question] for r in study.trials})
         if len(groups) < 5:
             raise ValueError("Expected at least five distinct training topics")
         Random(77).shuffle(groups)
-        numerator = torch.zeros(len(astuple(FluencyPolicy())), dtype=torch.float64)
+        numerator = torch.zeros(
+            len(astuple(FluencyPolicy())), dtype=torch.float64
+        )
         denominator = torch.zeros_like(numerator)
         for i in range(5):
             held_out = set(groups[i::5])
-            train = tuple(r for r in study.trials if topics[r.question] not in held_out)
+            train = tuple(
+                r for r in study.trials if topics[r.question] not in held_out
+            )
             valid = [r for r in study.trials if topics[r.question] in held_out]
             model = PromptStudy(study.options, train).fit(torch.device("cpu"))
             predictions = model.choose(
@@ -36,7 +42,8 @@ class Refinement:
                 dtype=torch.float64,
             )
             observed = torch.tensor(
-                [[astuple(o) for o in r.outcomes] for r in valid], dtype=torch.float64
+                [[astuple(o) for o in r.outcomes] for r in valid],
+                dtype=torch.float64,
             )
             change = predicted - model.base
             numerator += (change * (observed - model.base)).sum((0, 1))
@@ -58,7 +65,8 @@ class Refinement:
             raise ValueError("Invalid adaptive refinement")
         try:
             return cls(
-                FluencyPolicy(**record["fluency"]), SemanticPolicy(**record["semantic"])
+                FluencyPolicy(**record["fluency"]),
+                SemanticPolicy(**record["semantic"]),
             )
         except TypeError as error:
             raise ValueError("Invalid adaptive refinement") from error

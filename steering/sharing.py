@@ -157,7 +157,10 @@ class KnowledgeTransfer:
             link = cls.validate(target, source, donor)
             if link is not None:
                 pooled = torch.lerp(target, source, link.weight)
-                if float(target.mean(1)[pooled.mean(1).argmax()]) >= best - 0.04:
+                if (
+                    float(target.mean(1)[pooled.mean(1).argmax()])
+                    >= best - 0.04
+                ):
                     rows[s, t] = pooled
                     links[s, t] = link
         return cls(replace(base, evidence=rows), links)

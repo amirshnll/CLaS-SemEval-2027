@@ -44,12 +44,17 @@ class ExitPolicy:
             raise ValueError("Invalid exit policy")
 
     def supports(self, method: str) -> bool:
-        return method in {"stream", "fixed"} or (method == "base" and self.horizon > 1)
+        return method in {"stream", "fixed"} or (
+            method == "base" and self.horizon > 1
+        )
 
 
 class ExitController:
     def __init__(
-        self, model: ExitModel, policy: ExitPolicy, cues: TokenCues | None = None
+        self,
+        model: ExitModel,
+        policy: ExitPolicy,
+        cues: TokenCues | None = None,
     ) -> None:
         if (
             policy.filtered != (cues is not None)
@@ -59,7 +64,9 @@ class ExitController:
                 or cues.history.device != model.table.device
             )
         ):
-            raise ValueError("Expected matching language cues for the filtered preview")
+            raise ValueError(
+                "Expected matching language cues for the filtered preview"
+            )
         self.model = model
         self.policy = policy
         evidence = cues.history if cues is not None else model.table[:, 0]
@@ -82,7 +89,9 @@ class ExitController:
                 self.policy.horizon,
             )
 
-    def adjust(self, history: Recurrence, baseline: Tensor, release: Tensor) -> Tensor:
+    def adjust(
+        self, history: Recurrence, baseline: Tensor, release: Tensor
+    ) -> Tensor:
         if self.ahead is not None:
             return baseline
         step = history.step
@@ -93,18 +102,23 @@ class ExitController:
         observe = step > 0 and step % Windows.stride == 0
         if observe:
             risk = self.model.risk(history.tokens)
-            ids = history.tokens[:, -Windows.stride :]
+            stride = Windows.stride
+            ids = history.tokens[:, -stride:]
             known = self.model.table[ids].ne(0).any(2).any(1)
             p = self.policy
             boost = ((risk - p.low) / (p.high - p.low)).clamp(0, 1)
             cut = (risk < p.low) & (step >= 24)
-            self.level = torch.where(known, torch.where(cut, p.floor - 1, boost), 0.0)
+            self.level = torch.where(
+                known, torch.where(cut, p.floor - 1, boost), 0.0
+            )
         if self.level is None:
             return baseline * history.active
         recent = (history.last > 0) & (step - history.last < Windows.stride)
         level = torch.where(recent, self.level.clamp_max(0), self.level)
         scale = torch.where(
-            level > 0, baseline + level * (release - baseline), baseline * (1 + level)
+            level > 0,
+            baseline + level * (release - baseline),
+            baseline * (1 + level),
         )
         scale = scale * history.active
         if observe:

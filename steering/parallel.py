@@ -38,12 +38,17 @@ class Schedule:
     pairs: list[Pair]
 
     def batches(self, size: int) -> Iterator[list[Prompt]]:
-        if size < 1 or not self.pairs or len(set(self.pairs)) != len(self.pairs):
+        if (
+            size < 1
+            or not self.pairs
+            or len(set(self.pairs)) != len(self.pairs)
+        ):
             raise ValueError(
                 "Expected distinct language pairs and a positive batch size"
             )
         questions = {
-            s: self.corpus.lines(s) for s in dict.fromkeys(s for s, _ in self.pairs)
+            s: self.corpus.lines(s)
+            for s in dict.fromkeys(s for s, _ in self.pairs)
         }
         batch = []
         for i in range(max(map(len, questions.values()))):
@@ -154,7 +159,8 @@ class Parallel:
             or self.predictor is None
         ):
             raise ValueError(
-                "Boundary steering requires self-correcting Llama fluency control"
+                "Boundary steering requires "
+                "self-correcting Llama fluency control"
             )
         if self.echo is not None and (
             not self.boundary
@@ -164,7 +170,9 @@ class Parallel:
             or self.echo.bank.vectors.device != self.runtime.device
             or self.echo.bank.target not in self.profiles.codes
         ):
-            raise ValueError("Echo control requires a compatible Llama boundary bundle")
+            raise ValueError(
+                "Echo control requires a compatible Llama boundary bundle"
+            )
 
     @cached_property
     def word_guard(self) -> PhraseGuard:
@@ -203,14 +211,19 @@ class Parallel:
             self.echo.bank.check(texts)
         vectors, encoded = self.embeddings(texts)
         decisions = self.portfolio.select(prompts, vectors)
-        if self.predictor is not None and self.predictor.model != self.portfolio.model:
+        if (
+            self.predictor is not None
+            and self.predictor.model != self.portfolio.model
+        ):
             raise ValueError("Model and predictions do not match")
         forecasts = (
             self.predictor.predict(prompts, vectors)
             if self.predictor is not None
             else []
         )
-        plan = BatchPlan(prompts, vectors, decisions, forecasts, [False] * len(prompts))
+        plan = BatchPlan(
+            prompts, vectors, decisions, forecasts, [False] * len(prompts)
+        )
         work = EncodingWork(encoded, 0, 0, 0)
         width = min(BoundaryPolicy.width, limit // 2)
         baseline: list[Opening] = []
@@ -219,10 +232,14 @@ class Parallel:
             baseline, work = self._preview(plan, width, work)
             policies = [BoundaryPolicy(q.target) for q in prompts]
             rows = [
-                i for i, policy in enumerate(policies) if policy.review(baseline[i])
+                i
+                for i, policy in enumerate(policies)
+                if policy.review(baseline[i])
             ]
             if rows:
-                candidates, work = self._preview(plan.alternatives(rows), width, work)
+                candidates, work = self._preview(
+                    plan.alternatives(rows), width, work
+                )
                 alternatives = dict(zip(rows, candidates, strict=True))
                 plan = replace(
                     plan,
@@ -240,9 +257,13 @@ class Parallel:
                     initial_option=decisions[i].option.name,
                     preview_tokens=width if baseline else 0,
                     opening=asdict(baseline[i]) if baseline else None,
-                    alternative=asdict(alternatives[i]) if i in alternatives else None,
+                    alternative=asdict(alternatives[i])
+                    if i in alternatives
+                    else None,
                     envelope=asdict(
-                        BoundaryPolicy.envelope if plan.boundary[i] else Envelope()
+                        BoundaryPolicy.envelope
+                        if plan.boundary[i]
+                        else Envelope()
                     ),
                 )
         return replace(result, work=work.include(result.work))
@@ -255,10 +276,16 @@ class Parallel:
         readings = Opening.measure(
             plan.prompts, run.answers, plan.vectors, answers, self.detector
         )
-        return readings, work.include(run.work, encoded, len(run.answers) - encoded)
+        return readings, work.include(
+            run.work, encoded, len(run.answers) - encoded
+        )
 
     def _decode(self, plan: BatchPlan, limit: int) -> Responses:
-        prompts, vectors, forecasts = plan.prompts, plan.vectors, plan.forecasts
+        prompts, vectors, forecasts = (
+            plan.prompts,
+            plan.vectors,
+            plan.forecasts,
+        )
         texts = [q.text for q in prompts]
         options = plan.options
         taper = (
@@ -276,7 +303,10 @@ class Parallel:
         if batch.content is None:
             raise ValueError("Missing chat spans")
         envelopes = (
-            [BoundaryPolicy.envelope if use else Envelope() for use in plan.boundary]
+            [
+                BoundaryPolicy.envelope if use else Envelope()
+                for use in plan.boundary
+            ]
             if any(plan.boundary)
             else None
         )
@@ -313,7 +343,9 @@ class Parallel:
             compact=loop is not None,
             regulator=loop,
         )
-        guard = FutureGuard(memory, self.detector, texts, vectors, full_window=True)
+        guard = FutureGuard(
+            memory, self.detector, texts, vectors, full_window=True
+        )
         gate = GuidedProbe(
             batch.content,
             None,
@@ -327,7 +359,11 @@ class Parallel:
             self.runtime, self.profiles, tuple(q.pair for q in prompts)
         )
         recovery = self.policy(self.portfolio.model, self.fluency)
-        echo = self.echo.control(directions, limit) if self.echo is not None else None
+        echo = (
+            self.echo.control(directions, limit)
+            if self.echo is not None
+            else None
+        )
         run = recovery.generate(
             directions,
             batch,
@@ -382,7 +418,12 @@ class Parallel:
                 for trace, enabled in zip(traces, taper, strict=True):
                     trace["taper"] = enabled
         for row, d, q, gain, events in zip(
-            traces, plan.decisions, prompts, run.gains.tolist(), run.events, strict=True
+            traces,
+            plan.decisions,
+            prompts,
+            run.gains.tolist(),
+            run.events,
+            strict=True,
         ):
             row.update(
                 source=q.source,
@@ -396,7 +437,10 @@ class Parallel:
             for trace, enabled in zip(traces, guarded, strict=True):
                 if enabled:
                     trace.update(
-                        phrase_span=phrases.span, phrase_strength=phrases.strength
+                        phrase_span=phrases.span,
+                        phrase_strength=phrases.strength,
                     )
         work = EncodingWork(0, memory.encoded, memory.reused, memory.inactive)
-        return Responses(self.runtime.decode(run.tokens), traces, run.tokens, work)
+        return Responses(
+            self.runtime.decode(run.tokens), traces, run.tokens, work
+        )

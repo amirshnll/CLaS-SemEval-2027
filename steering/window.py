@@ -23,21 +23,31 @@ class AdaptiveProbe(ImpactProbe):
     def __init__(self, mask: Tensor, rule: ImpactRule | None) -> None:
         super().__init__(mask, rule, horizon=8)
 
-    def windows(self, history: Recurrence, first: Tensor, remaining: int) -> list[int]:
+    def windows(
+        self, history: Recurrence, first: Tensor, remaining: int
+    ) -> list[int]:
         recent = torch.stack(history.matches[-64:]).count_nonzero(0)
         return [
             Window.width(p, n, remaining)
             for p, n in zip(
-                history.lag[first].tolist(), recent[first].tolist(), strict=True
+                history.lag[first].tolist(),
+                recent[first].tolist(),
+                strict=True,
             )
         ]
 
     def improves(
-        self, history: Recurrence, first: Tensor, current: Tensor, proposal: Tensor
+        self,
+        history: Recurrence,
+        first: Tensor,
+        current: Tensor,
+        proposal: Tensor,
     ) -> Tensor:
         if self.preview is None:
             raise ValueError("Missing paired forecast for this intervention")
-        widths = self.windows(history, first, self.preview.limit - history.step)
+        widths = self.windows(
+            history, first, self.preview.limit - history.step
+        )
         indices = first.nonzero().flatten()
         horizons = indices.new_tensor(widths)
         allowed = torch.zeros_like(first)
@@ -46,7 +56,12 @@ class AdaptiveProbe(ImpactProbe):
             selected = torch.zeros_like(first)
             selected[rows] = True
             futures = self.preview.rollout.predict(
-                history, selected, current, proposal, width, self.preview.resume
+                history,
+                selected,
+                current,
+                proposal,
+                width,
+                self.preview.resume,
             )
             self.forecasts.update(zip(rows.tolist(), futures, strict=True))
             allowed[rows] = allowed.new_tensor([f.improves for f in futures])

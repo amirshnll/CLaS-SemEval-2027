@@ -9,7 +9,9 @@ from steering.impact import ImpactProbe, Intervention
 
 
 class OppositeProbe(ImpactProbe):
-    def __init__(self, mask: Tensor, decisions: Sequence[Intervention]) -> None:
+    def __init__(
+        self, mask: Tensor, decisions: Sequence[Intervention]
+    ) -> None:
         super().__init__(mask)
         if len(mask) != len(decisions):
             raise ValueError("Missing decisions for paired replay")
@@ -31,7 +33,8 @@ class Agreement:
         return sum(
             1
             for _ in takewhile(
-                lambda pair: pair[0] == pair[1], zip(self.expected, self.actual)
+                lambda pair: pair[0] == pair[1],
+                zip(self.expected, self.actual),
             )
         )
 
@@ -63,13 +66,19 @@ class ForecastAudit:
             or live[:step] != other[:step]
             or (not step and (live != other or decision.forecast is not None))
         ):
-            raise ValueError("Expected opposite actions following an identical prefix")
+            raise ValueError(
+                "Expected opposite actions following an identical prefix"
+            )
         forecast = decision.forecast
         if forecast is None:
             return None
-        control, treatment = (other, live) if decision.applied else (live, other)
+        control, treatment = (
+            (other, live) if decision.applied else (live, other)
+        )
         a, b = forecast.control.tokens, forecast.treatment.tokens
+        control_stop = step + len(a)
+        treatment_stop = step + len(b)
         return cls(
-            Agreement(a, tuple(control[step : step + len(a)])),
-            Agreement(b, tuple(treatment[step : step + len(b)])),
+            Agreement(a, tuple(control[step:control_stop])),
+            Agreement(b, tuple(treatment[step:treatment_stop])),
         )

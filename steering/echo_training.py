@@ -56,14 +56,22 @@ class EchoBank:
             "answers": str(self.answers),
             "matches": str(self.matches),
         }
-        save_file({"vectors": self.vectors.contiguous()}, str(path), metadata=meta)
+        save_file(
+            {"vectors": self.vectors.contiguous()}, str(path), metadata=meta
+        )
 
     @classmethod
-    def load(cls, path: Path, precision: Precision, device: torch.device) -> "EchoBank":
+    def load(
+        cls, path: Path, precision: Precision, device: torch.device
+    ) -> "EchoBank":
         reader = cast(Callable[..., safe_open], safe_open)
         with reader(str(path), framework="pt", device="cpu") as f:
             meta = f.metadata() or {}
-            if (meta.get("model"), meta.get("revision"), meta.get("precision")) != (
+            if (
+                meta.get("model"),
+                meta.get("revision"),
+                meta.get("precision"),
+            ) != (
                 Model.LLAMA.value,
                 Model.LLAMA.revision,
                 precision.value,
@@ -102,7 +110,9 @@ class EchoTraining:
         held: frozenset[str] = frozenset(),
     ) -> list[Sample]:
         doc = json.loads(
-            (folder / f"{source}_to_{self.target}.json").read_text(encoding="utf-8")
+            (folder / f"{source}_to_{self.target}.json").read_text(
+                encoding="utf-8"
+            )
         )
         if (doc["model"], doc["source_language"], doc["target_language"]) != (
             Model.LLAMA.value,
@@ -116,7 +126,11 @@ class EchoTraining:
             raise ValueError("Insufficient calibration outputs")
         result = []
         for i, (q, row) in enumerate(zip(questions, rows, strict=True)):
-            if (row["question_idx"], row["input"], row["original_prompt"]) != (i, q, q):
+            if (row["question_idx"], row["input"], row["original_prompt"]) != (
+                i,
+                q,
+                q,
+            ):
                 raise ValueError("Question alignment changed")
             if Observation.fingerprint(q) in held:
                 continue
@@ -135,10 +149,15 @@ class EchoTraining:
     def features(self, samples: list[Sample]) -> Tensor:
         decoder = self.runtime.decoder
         size = max(len(s.tokens) for s in samples)
-        padded = [s.tokens + [decoder.pad] * (size - len(s.tokens)) for s in samples]
+        padded = [
+            s.tokens + [decoder.pad] * (size - len(s.tokens)) for s in samples
+        ]
         tokens = torch.tensor(padded, device=self.runtime.device)
         weights = EchoPairs.weights(
-            [s.pairs for s in samples], [0] * len(samples), size, self.runtime.device
+            [s.pairs for s in samples],
+            [0] * len(samples),
+            size,
+            self.runtime.device,
         )
         values: list[Tensor] = []
 
@@ -180,9 +199,10 @@ class EchoTraining:
         if not samples:
             raise ValueError("No matching contrast samples")
         samples.sort(key=lambda s: len(s.tokens))
-        values = [
-            self.features(samples[i : i + batch]) for i in range(0, len(samples), batch)
-        ]
+        values = []
+        for i in range(0, len(samples), batch):
+            stop = i + batch
+            values.append(self.features(samples[i:stop]))
         return EchoBank(
             torch.cat(values).mean(0),
             self.precision,
@@ -212,10 +232,16 @@ def main() -> None:
             args.precision,
             torch.device("cuda", args.device),
         )
-        trainer = EchoTraining(runtime, Detector.load(), args.precision, args.target)
+        trainer = EchoTraining(
+            runtime, Detector.load(), args.precision, args.target
+        )
         sources = [s for s in HIGH if s != args.target]
         bank = trainer.fit(
-            args.answers, Corpus(args.questions), sources, args.count, batch=args.batch
+            args.answers,
+            Corpus(args.questions),
+            sources,
+            args.count,
+            batch=args.batch,
         )
         bank.save(args.out / "echo.safetensors")
 

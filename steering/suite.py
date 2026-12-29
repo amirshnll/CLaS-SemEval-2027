@@ -46,18 +46,28 @@ class Summary:
         a = fmean(i.language for i in items)
         b = fmean(i.relevance for i in items)
         c = fmean(i.fluency for i in items)
-        missing = (sum(i.missing[0] for i in items), sum(i.missing[1] for i in items))
+        missing = (
+            sum(i.missing[0] for i in items),
+            sum(i.missing[1] for i in items),
+        )
         return Quality(a, b, c, float(harmonic(a, b, c)), missing)
 
     def report(self) -> dict[str, Quality]:
         if self.results.keys() != set(self.suite.pairs()):
-            raise ValueError("The evaluated pairs do not match the requested suite")
+            raise ValueError(
+                "The evaluated pairs do not match the requested suite"
+            )
         names = (
-            ["t1", "t2", "t3", "all"] if self.suite.name == "all" else [self.suite.name]
+            ["t1", "t2", "t3", "all"]
+            if self.suite.name == "all"
+            else [self.suite.name]
         )
         return {
             name: self.aggregate(
-                [self.results[p] for p in Suite(name, self.suite.destination).pairs()]
+                [
+                    self.results[p]
+                    for p in Suite(name, self.suite.destination).pairs()
+                ]
             )
             for name in names
         }
@@ -80,10 +90,14 @@ class Ledger:
             self.batch,
             self.budget,
         )
-        key = hashlib.sha256(json.dumps(stamp).encode() + path.read_bytes()).hexdigest()
+        key = hashlib.sha256(
+            json.dumps(stamp).encode() + path.read_bytes()
+        ).hexdigest()
         return self.root / path.stem / key
 
-    def review(self, path: Path, labels: LanguageScore, judge: Judge) -> list[Ballot]:
+    def review(
+        self, path: Path, labels: LanguageScore, judge: Judge
+    ) -> list[Ballot]:
         dest = self.directory(path)
         if dest.exists():
             return Ratings.read(dest / "ratings.jsonl", labels)
@@ -133,7 +147,8 @@ class ScoreBook:
                     t,
                 ) or len(labels.detected) != self.questions:
                     raise ValueError(
-                        f"Unexpected model, languages or answer count in {path}"
+                        "Unexpected model, languages "
+                        f"or answer count in {path}"
                     )
                 votes = self.ledger.review(path, labels, self.judge)
                 quality = Quality.measure(votes)
@@ -143,7 +158,9 @@ class ScoreBook:
                     "labels": labels.detected,
                     "quality": asdict(quality),
                     "ballots": [asdict(v) for v in votes],
-                    "ratings": str(self.ledger.directory(path) / "ratings.jsonl"),
+                    "ratings": str(
+                        self.ledger.directory(path) / "ratings.jsonl"
+                    ),
                 }
                 rows[name] = entry
                 (out / name / "score.json").write_text(
@@ -175,8 +192,12 @@ def main() -> None:
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--questions-dir", type=Path, required=True)
     parser.add_argument("--questions", type=int, default=70)
-    parser.add_argument("--track", choices=["t1", "t2", "t3", "all"], required=True)
-    parser.add_argument("--t3-target", default="ja", choices=["ja", "de", "ru"])
+    parser.add_argument(
+        "--track", choices=["t1", "t2", "t3", "all"], required=True
+    )
+    parser.add_argument(
+        "--t3-target", default="ja", choices=["ja", "de", "ru"]
+    )
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--batch", type=int, default=24)
     parser.add_argument("--budget", type=int, default=18500)
@@ -193,7 +214,10 @@ def main() -> None:
             torch.device("cuda", args.device),
         )
         book = ScoreBook(
-            audit, Judge(runtime, args.batch, args.budget), ledger, args.questions
+            audit,
+            Judge(runtime, args.batch, args.budget),
+            ledger,
+            args.questions,
         )
     book.evaluate(suite, args.answers, root)
 

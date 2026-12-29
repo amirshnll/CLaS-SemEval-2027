@@ -61,9 +61,13 @@ class ImpactProbe:
             raise ValueError("Expected a nonempty question mask per response")
         self.mask = mask
         self.rule = rule
-        self.step = torch.zeros(len(mask), dtype=torch.long, device=mask.device)
+        self.step = torch.zeros(
+            len(mask), dtype=torch.long, device=mask.device
+        )
         self.applied = torch.zeros_like(self.step, dtype=torch.bool)
-        self.features = torch.zeros(len(mask), len(self.fields), device=mask.device)
+        self.features = torch.zeros(
+            len(mask), len(self.fields), device=mask.device
+        )
         self.anchor: Tensor | None = None
 
     @staticmethod
@@ -83,7 +87,11 @@ class ImpactProbe:
                 self.preview = None
 
     def improves(
-        self, history: Recurrence, first: Tensor, current: Tensor, proposal: Tensor
+        self,
+        history: Recurrence,
+        first: Tensor,
+        current: Tensor,
+        proposal: Tensor,
     ) -> Tensor:
         if self.preview is None:
             raise ValueError("Missing paired forecast for this intervention")
@@ -96,7 +104,9 @@ class ImpactProbe:
         indices = first.nonzero().flatten().tolist()
         self.forecasts.update(zip(indices, forecasts, strict=True))
         return torch.tensor(
-            [f.improves for f in forecasts], dtype=torch.bool, device=first.device
+            [f.improves for f in forecasts],
+            dtype=torch.bool,
+            device=first.device,
         )
 
     def begin(self, states: Tensor) -> None:
@@ -113,7 +123,9 @@ class ImpactProbe:
 
     def choose(self, first: Tensor, values: Tensor) -> Tensor:
         if self.rule is None:
-            return torch.zeros(len(values), dtype=torch.bool, device=values.device)
+            return torch.zeros(
+                len(values), dtype=torch.bool, device=values.device
+            )
         return self.rule.allow(values)
 
     def scan(self, history: Recurrence) -> Tensor | None:
@@ -182,14 +194,19 @@ class ImpactProbe:
                     "Expected one boolean decision for every new intervention"
                 )
             if self.horizon:
-                accepted = accepted & self.improves(history, first, current, proposal)
+                accepted = accepted & self.improves(
+                    history, first, current, proposal
+                )
             self.record(first, history.step, values, accepted)
         return torch.logical_and(ready, self.applied)
 
     def records(self) -> list[Intervention]:
         return [
             Intervention(
-                step, tuple(row) if step else (), allowed, self.forecasts.get(i)
+                step,
+                tuple(row) if step else (),
+                allowed,
+                self.forecasts.get(i),
             )
             for i, (step, row, allowed) in enumerate(
                 zip(

@@ -25,7 +25,9 @@ class Preview:
     def lookup(self, ids: Tensor) -> Tensor:
         size = len(self.evidence)
         return torch.where(
-            (ids >= 0) & (ids < size), self.evidence[ids.clamp(0, size - 1)], 0.0
+            (ids >= 0) & (ids < size),
+            self.evidence[ids.clamp(0, size - 1)],
+            0.0,
         )
 
     def established(self, ids: Tensor) -> Tensor:
@@ -43,12 +45,16 @@ class Preview:
             or len(scores) != len(prefix)
             or scores.size(1) < len(self.evidence)
         ):
-            raise ValueError("Expected aligned histories and vocabulary scores")
+            raise ValueError(
+                "Expected aligned histories and vocabulary scores"
+            )
         ids = prefix[:, -16:]
         target = self.established(ids)
         top, indices = scores.topk(min(16, scores.size(1)), dim=1)
         if self.cues is not None:
-            return torch.where(target, self.cues.support(ids, indices, top), 0.0)
+            return torch.where(
+                target, self.cues.support(ids, indices, top), 0.0
+            )
         mass = top.float().softmax(1)
         expected = (mass * self.lookup(indices)).sum(1)
         return torch.where(target, (-expected).clamp(0, 1), 0.0)
@@ -74,7 +80,9 @@ class LeadAudit:
         if self.horizon < 1:
             raise ValueError("Expected a positive prediction horizon")
 
-    def episodes(self, positions: Sequence[int], length: int) -> tuple[int, ...]:
+    def episodes(
+        self, positions: Sequence[int], length: int
+    ) -> tuple[int, ...]:
         events = []
         previous = -1
         for position in positions:
@@ -108,5 +116,9 @@ class LeadAudit:
             remaining.remove(first)
             leads.append(start - first)
         return LeadReport(
-            starts, alerts, tuple(leads), tuple(missed), tuple(sorted(remaining))
+            starts,
+            alerts,
+            tuple(leads),
+            tuple(missed),
+            tuple(sorted(remaining)),
         )

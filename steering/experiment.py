@@ -66,25 +66,35 @@ class Experiment:
                 {
                     "device": str(device),
                     "seconds": monotonic() - start,
-                    "peak_allocated_bytes": torch.cuda.max_memory_allocated(device),
-                    "peak_reserved_bytes": torch.cuda.max_memory_reserved(device),
+                    "peak_allocated_bytes": torch.cuda.max_memory_allocated(
+                        device
+                    ),
+                    "peak_reserved_bytes": torch.cuda.max_memory_reserved(
+                        device
+                    ),
                 },
             )
 
-    def report(self, key: Identity, name: str, values: dict[str, object]) -> None:
+    def report(
+        self, key: Identity, name: str, values: dict[str, object]
+    ) -> None:
         path = self.reports / key.pair / f"{name}.json"
-        path.write_text(json.dumps(values, indent=2, allow_nan=False), encoding="utf-8")
+        path.write_text(
+            json.dumps(values, indent=2, allow_nan=False), encoding="utf-8"
+        )
 
     def batches(self, lines: list[str]) -> Iterator[Tokens]:
         size = self.settings.batch
         for offset in range(0, len(lines), size):
-            yield self.runtime.encode(lines[offset : offset + size])
+            stop = offset + size
+            yield self.runtime.encode(lines[offset:stop])
 
     def contrasts(self, path: Path | None) -> tuple[Tokens, Tokens] | None:
         if path is None:
             return None
         pairs = [
-            row.split("\t") for row in path.read_text(encoding="utf-8").splitlines()
+            row.split("\t")
+            for row in path.read_text(encoding="utf-8").splitlines()
         ]
         if not pairs or any(len(row) != 2 or not all(row) for row in pairs):
             raise ValueError("Expected two nonempty fields per contrast")
@@ -106,8 +116,13 @@ class Experiment:
     ) -> None:
         decoder = self.runtime.decoder
         with self.stage(key, "discovery"):
-            left, right = Corpus(train).parallel(key.source, key.target, samples)
-            raw = (self.runtime.encode(left, False), self.runtime.encode(right, False))
+            left, right = Corpus(train).parallel(
+                key.source, key.target, samples
+            )
+            raw = (
+                self.runtime.encode(left, False),
+                self.runtime.encode(right, False),
+            )
             paired = self.contrasts(contrasts)
             words = Vocabulary.fit(
                 raw[0].ids,
@@ -186,7 +201,9 @@ class Experiment:
             for batch in self.batches(lines):
                 if isinstance(plan, Prefix):
                     if action is None:
-                        with plan.apply(decoder.layer(plan.layer).block, batch):
+                        with plan.apply(
+                            decoder.layer(plan.layer).block, batch
+                        ):
                             generated = decoder.generate(batch, limit)
                         counts["prefix"] += len(batch.ids) * min(
                             plan.steps, generated.size(1)
@@ -194,7 +211,9 @@ class Experiment:
                     elif action == Action.NONE:
                         generated = decoder.generate(batch, limit)
                     else:
-                        raise ValueError("This plan has no continuation controller")
+                        raise ValueError(
+                            "This plan has no continuation controller"
+                        )
                 else:
                     with plan.intervene(decoder, action, batch) as controller:
                         generated = decoder.generate(batch, limit)

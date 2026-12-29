@@ -152,7 +152,9 @@ class PulseAudit:
                 observed = branch.readings[self.step]
                 if not all(
                     isfinite(a) and isclose(a, b, rel_tol=1e-4, abs_tol=1e-5)
-                    for a, b in zip(baseline.state, observed.state, strict=True)
+                    for a, b in zip(
+                        baseline.state, observed.state, strict=True
+                    )
                 ):
                     raise ValueError("Different states before treatment")
             states[question] = baseline
@@ -160,9 +162,12 @@ class PulseAudit:
 
         def action(question: int) -> float:
             utility = {
-                k: Reselection.utility(r.row) for k, r in groups[question].items()
+                k: Reselection.utility(r.row)
+                for k, r in groups[question].items()
             }
-            best, runner, _ = sorted(utility, key=utility.__getitem__, reverse=True)
+            best, runner, _ = sorted(
+                utility, key=utility.__getitem__, reverse=True
+            )
             return (
                 best
                 if utility[best] - utility[runner] > Reselection().minimum_gain
@@ -171,7 +176,10 @@ class PulseAudit:
 
         actions = [(action(i), action(j)) for i, j in matches]
         return HistoryContrast(
-            len(states), matches, actions.count((0.5, 1.5)), actions.count((1.5, 0.5))
+            len(states),
+            matches,
+            actions.count((0.5, 1.5)),
+            actions.count((1.5, 0.5)),
         )
 
     @staticmethod
@@ -206,7 +214,10 @@ class PulseAudit:
                 raise ValueError("Incomplete paired pulse")
             if not a.active:
                 continue
-            if any(self.step not in r.readings or r.tokens < self.step for r in (a, b)):
+            if any(
+                self.step not in r.readings or r.tokens < self.step
+                for r in (a, b)
+            ):
                 raise ValueError("Missing intervention reading")
             pairs.append((a, b))
         if not pairs:
@@ -220,7 +231,8 @@ class PulseAudit:
                 for a, b in pairs
             ),
             fmean(
-                b.row.fidelity.similarity - a.row.fidelity.similarity for a, b in pairs
+                b.row.fidelity.similarity - a.row.fidelity.similarity
+                for a, b in pairs
             ),
             fmean(b.tokens - a.tokens for a, b in pairs),
             fmean(
@@ -238,7 +250,9 @@ class PulseAudit:
         effects: dict[int, dict[float, object]] = {}
         contrasts: dict[int, object] = {}
         for step in Feedback.steps:
-            samples = Observation.load(study / f"pulse_{step}" / "samples.json")
+            samples = Observation.load(
+                study / f"pulse_{step}" / "samples.json"
+            )
             contrasts[step] = asdict(cls(step).contrast(samples))
             effects[step] = {}
             if not any(r.active for r in samples):
@@ -271,7 +285,10 @@ class FeedbackAudit:
         self, readings: list[list[dict[str, object]]]
     ) -> dict[str, dict[str, int]]:
         live = [
-            r for question in readings for r in question if r["step"] in Feedback.steps
+            r
+            for question in readings
+            for r in question
+            if r["step"] in Feedback.steps
         ]
         if not live:
             return {"0.5": {}, "1.5": {}}
@@ -293,10 +310,14 @@ class FeedbackAudit:
 
     @classmethod
     def export(cls, study: Path, validation: Path, destination: Path) -> None:
-        values = json.loads((study / "parameters.json").read_text(encoding="utf-8"))
+        values = json.loads(
+            (study / "parameters.json").read_text(encoding="utf-8")
+        )
         audit = cls(EffectModel.read(values, torch.device("cpu")))
         data = json.loads(
-            (validation / "validation" / "feedback.json").read_text(encoding="utf-8")
+            (validation / "validation" / "feedback.json").read_text(
+                encoding="utf-8"
+            )
         )
         if len(data["readings"]) != len(data["answers"]):
             raise ValueError("Missing validation traces")

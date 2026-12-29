@@ -21,7 +21,8 @@ class EchoPairs:
         first: dict[tuple[int, ...], int] = {}
         original, repeated = [], []
         for i in range(len(tokens) - width):
-            key = tuple(tokens[i : i + width + 1])
+            stop = i + width + 1
+            key = tuple(tokens[i:stop])
             start = first.setdefault(key, i)
             if i - start > width:
                 original.append(start)
@@ -42,7 +43,9 @@ class EchoPairs:
             if not sample.mass or offset < 0:
                 raise ValueError("Expected a nonempty answer contrast")
             counts = [0] * length
-            for first, later in zip(sample.original, sample.repeated, strict=True):
+            for first, later in zip(
+                sample.original, sample.repeated, strict=True
+            ):
                 if not 0 <= first < later < length - offset:
                     raise ValueError("Contrast outside the answer")
                 counts[offset + first] += 1
@@ -58,4 +61,6 @@ class EchoPairs:
             or states.device != weights.device
         ):
             raise ValueError("Incompatible continuation activations")
-        return torch.bmm(weights.float().unsqueeze(1), states.float()).squeeze(1)
+        return torch.bmm(weights.float().unsqueeze(1), states.float()).squeeze(
+            1
+        )

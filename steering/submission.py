@@ -30,12 +30,22 @@ class System:
     partition: Partitions
 
     @classmethod
-    def load(cls, model: Model, precision: Precision, device: torch.device) -> "System":
+    def load(
+        cls, model: Model, precision: Precision, device: torch.device
+    ) -> "System":
         llama = model == Model.LLAMA
-        folder = Path(__file__).resolve().parents[1] / "components" / model.name.lower()
+        folder = (
+            Path(__file__).resolve().parents[1]
+            / "components"
+            / model.name.lower()
+        )
         partition = Partitions.load(folder / "partitions.json")
-        directions = Directions.load(folder / "directions.safetensors", model, device)
-        routes = CalibratedRoutes.load(folder / "routes.safetensors", model, device)
+        directions = Directions.load(
+            folder / "directions.safetensors", model, device
+        )
+        routes = CalibratedRoutes.load(
+            folder / "routes.safetensors", model, device
+        )
         encoder = Encoder.load(device)
         detector = Detector.load()
         runtime = Runtime.load(model.value, model.revision, precision, device)
@@ -48,7 +58,9 @@ class System:
             echo = (
                 EchoPolicy(
                     EchoBank.load(
-                        folder / f"{name}-echo.safetensors", calibration, device
+                        folder / f"{name}-echo.safetensors",
+                        calibration,
+                        device,
                     )
                 )
                 if llama
@@ -75,7 +87,10 @@ class System:
 
         return cls(
             runner("main", frozenset()),
-            tuple(runner(f"fold{i}", group) for i, group in enumerate(partition.held)),
+            tuple(
+                runner(f"fold{i}", group)
+                for i, group in enumerate(partition.held)
+            ),
             partition,
         )
 
@@ -89,7 +104,9 @@ class System:
         gc.collect()
         torch.cuda.empty_cache()
         middle = len(rows) // 2
-        return cls.generate(runner, rows[:middle]) + cls.generate(runner, rows[middle:])
+        return cls.generate(runner, rows[:middle]) + cls.generate(
+            runner, rows[middle:]
+        )
 
     def answer(self, prompts: list[Prompt]) -> list[str]:
         by_fold: dict[int | None, list[int]] = defaultdict(list)
@@ -117,10 +134,17 @@ class Entry:
     def parse(cls, args: Sequence[str] | None = None) -> "Entry":
         parser = argparse.ArgumentParser()
         parser.add_argument(
-            "--model", type=Model, choices=[Model.AYA, Model.LLAMA], required=True
+            "--model",
+            type=Model,
+            choices=[Model.AYA, Model.LLAMA],
+            required=True,
         )
-        parser.add_argument("--track", choices=("t1", "t2", "t3"), required=True)
-        parser.add_argument("--t3-target", choices=("ja", "ru", "de"), default="ja")
+        parser.add_argument(
+            "--track", choices=("t1", "t2", "t3"), required=True
+        )
+        parser.add_argument(
+            "--t3-target", choices=("ja", "ru", "de"), default="ja"
+        )
         parser.add_argument("--questions-dir", type=Path, required=True)
         parser.add_argument("--out", type=Path, required=True)
         parser.add_argument(
@@ -148,12 +172,19 @@ class Entry:
         if any((self.out / f"{s}_to_{t}.json").exists() for s, t in pairs):
             raise FileExistsError("Use a new output directory")
         log = Monitor(
-            self.out.parent / f"{self.out.name}-metrics-{time_ns()}", interval=5
+            self.out.parent / f"{self.out.name}-metrics-{time_ns()}",
+            interval=5,
         )
         with log.stage("load"):
-            system = System.load(self.model, self.precision, torch.device("cuda", 0))
-        prompts: dict[tuple[str, str], list[str]] = {pair: [] for pair in pairs}
-        answers: dict[tuple[str, str], list[str]] = {pair: [] for pair in pairs}
+            system = System.load(
+                self.model, self.precision, torch.device("cuda", 0)
+            )
+        prompts: dict[tuple[str, str], list[str]] = {
+            pair: [] for pair in pairs
+        }
+        answers: dict[tuple[str, str], list[str]] = {
+            pair: [] for pair in pairs
+        }
         for i, group in enumerate(schedule.batches(self.batch)):
             with log.stage(f"batch{i:05}"):
                 results = system.answer(group)

@@ -40,12 +40,18 @@ class Archive:
         reader = cast(Callable[..., safe_open], safe_open)
         with reader(str(path), framework="pt", device="cpu") as f:
             fields = f.metadata() or {}
-            if (fields.get("model"), fields.get("revision"), fields.get("encoder")) != (
+            if (
+                fields.get("model"),
+                fields.get("revision"),
+                fields.get("encoder"),
+            ) != (
                 model.value,
                 model.revision,
                 Encoder.revision,
             ):
-                raise ValueError("Wrong model or encoder for steering components")
+                raise ValueError(
+                    "Wrong model or encoder for steering components"
+                )
             keys = f.keys()
             weights = {k: f.get_tensor(k).to(device) for k in keys}
         return cls(fields, weights)
@@ -80,7 +86,9 @@ class Directions:
             "counts": json.dumps(p.counts),
             "shape": json.dumps(list(p.gates.shape)),
             "layers": json.dumps(layers),
-            "channels": json.dumps(asdict(self.atlas)["channels"], allow_nan=False),
+            "channels": json.dumps(
+                asdict(self.atlas)["channels"], allow_nan=False
+            ),
         }
         weights = {
             "residual": p.residual,
@@ -91,7 +99,9 @@ class Directions:
         Archive(fields, weights).write(path, model)
 
     @classmethod
-    def load(cls, path: Path, model: Model, device: torch.device) -> "Directions":
+    def load(
+        cls, path: Path, model: Model, device: torch.device
+    ) -> "Directions":
         archive = Archive.read(path, model, device)
         meta = archive.fields
         weights = archive.weights
@@ -100,7 +110,9 @@ class Directions:
         shape = tuple(json.loads(meta["shape"]))
         active = json.loads(meta["layers"])
         channels = json.loads(meta["channels"])
-        atlas = Atlas({s: tuple(Channel(**x) for x in channels[s]) for s in codes})
+        atlas = Atlas(
+            {s: tuple(Channel(**x) for x in channels[s]) for s in codes}
+        )
         indices = torch.tensor(
             [
                 (i, c.layer, c.index)
@@ -124,7 +136,12 @@ class Directions:
 
         return cls(
             Profiles(
-                codes, weights["residual"], gates, rates, expand("boundary"), counts
+                codes,
+                weights["residual"],
+                gates,
+                rates,
+                expand("boundary"),
+                counts,
             ),
             atlas,
         )
@@ -142,7 +159,10 @@ class CalibratedRoutes:
             "excluded": json.dumps(sorted(policy.excluded)),
             "confirmed": json.dumps(
                 [
-                    {k: asdict(c) for k, c in policy.confirmation.get(p, {}).items()}
+                    {
+                        k: asdict(c)
+                        for k, c in policy.confirmation.get(p, {}).items()
+                    }
                     for p in pairs
                 ],
                 allow_nan=False,
@@ -156,7 +176,9 @@ class CalibratedRoutes:
         Archive(fields, weights).write(path, policy.model)
 
     @staticmethod
-    def load(path: Path, model: Model, device: torch.device) -> VerifiedPortfolio:
+    def load(
+        path: Path, model: Model, device: torch.device
+    ) -> VerifiedPortfolio:
         archive = Archive.read(path, model, device)
         meta = archive.fields
         pairs = [(s, t) for s, t in json.loads(meta["pairs"])]
@@ -169,13 +191,17 @@ class CalibratedRoutes:
                 strict=True,
             )
         )
-        local = dict(zip(pairs, archive.weights["local"].unbind(), strict=True))
+        local = dict(
+            zip(pairs, archive.weights["local"].unbind(), strict=True)
+        )
         transferred = dict(
             zip(pairs, archive.weights["transferred"].unbind(), strict=True)
         )
         confirmed = {
             p: {k: Confirmation(**c) for k, c in row.items()}
-            for p, row in zip(pairs, json.loads(meta["confirmed"]), strict=True)
+            for p, row in zip(
+                pairs, json.loads(meta["confirmed"]), strict=True
+            )
             if row
         }
         base = Portfolio(model, options, local, examples, excluded)

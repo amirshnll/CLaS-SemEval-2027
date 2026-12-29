@@ -20,7 +20,9 @@ class GradedAnswer:
 
     def __post_init__(self) -> None:
         for score in (self.relevance, self.fluency):
-            if score is not None and (type(score) is not int or not 0 <= score <= 2):
+            if score is not None and (
+                type(score) is not int or not 0 <= score <= 2
+            ):
                 raise ValueError("Invalid response grade")
 
 
@@ -41,7 +43,9 @@ class ImpactTraining:
         self.questions: set[str] = set()
         self.rows: list[Observation] = []
 
-    def add(self, pair: Pair, control: GradedAnswer, treatment: GradedAnswer) -> None:
+    def add(
+        self, pair: Pair, control: GradedAnswer, treatment: GradedAnswer
+    ) -> None:
         key = Observation.fingerprint(pair.question)
         if key in self.reserved or key in self.questions:
             raise ValueError("Reserved or duplicate training question")

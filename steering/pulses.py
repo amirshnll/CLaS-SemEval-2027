@@ -30,12 +30,14 @@ class LanguageSpace:
     @property
     def direction(self) -> Tensor:
         return normalize(
-            (self.centers[self.target] - self.centers[self.source]).float(), dim=0
+            (self.centers[self.target] - self.centers[self.source]).float(),
+            dim=0,
         )
 
     def margins(self, states: Tensor) -> Tensor:
         scores = (
-            normalize(states.float(), dim=-1) @ normalize(self.centers.float(), dim=1).T
+            normalize(states.float(), dim=-1)
+            @ normalize(self.centers.float(), dim=1).T
         )
         source = scores[:, self.source]
         target = scores[:, self.target]
@@ -76,7 +78,11 @@ class Pulse:
         )
 
     def choose(self, step: int, features: Tensor) -> Tensor:
-        return self.factors if step == self.start else torch.ones_like(self.factors)
+        return (
+            self.factors
+            if step == self.start
+            else torch.ones_like(self.factors)
+        )
 
 
 class Phases:
@@ -133,7 +139,9 @@ class Intervention:
         similarity = torch.zeros_like(change)
         if self.history:
             similarity = (
-                (torch.stack(list(self.history), 1) * state[:, None, :]).sum(-1).amax(1)
+                (torch.stack(list(self.history), 1) * state[:, None, :])
+                .sum(-1)
+                .amax(1)
             )
         if self.previous is None:
             self.previous = margins[:, 0]
@@ -156,7 +164,9 @@ class Intervention:
             or len(output) != len(self.updates)
             or (self.step and output.size(1) != 1)
         ):
-            raise ValueError("Expected cached greedy generation with a stable batch")
+            raise ValueError(
+                "Expected cached greedy generation with a stable batch"
+            )
         state = normalize(output[:, -1].float(), dim=1)
         features = None
         if self.schedule.observe(self.step):
@@ -178,7 +188,9 @@ class Intervention:
         self, block: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
     ) -> None:
         if self.step in self.frames:
-            self.frames[self.step].downstream = self.downstream.margins(output[:, -1])
+            self.frames[self.step].downstream = self.downstream.margins(
+                output[:, -1]
+            )
 
     @contextmanager
     def attach(self, block: nn.Module, later: nn.Module) -> Iterator[None]:

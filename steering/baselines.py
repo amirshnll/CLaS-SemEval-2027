@@ -27,7 +27,9 @@ class DiffMean:
         raise ValueError("No reference settings for this model")
 
     @contextmanager
-    def apply(self, block: nn.Module, source: Tensor, target: Tensor) -> Iterator[None]:
+    def apply(
+        self, block: nn.Module, source: Tensor, target: Tensor
+    ) -> Iterator[None]:
         direction = normalize(target - source, dim=0) * self.strength
 
         def add(
@@ -45,7 +47,9 @@ class DiffMean:
         block = decoder.layer(self.layer).block
         values = profiles.residual[:, self.layer]
         with self.apply(
-            block, values[profiles.index(source)], values[profiles.index(target)]
+            block,
+            values[profiles.index(source)],
+            values[profiles.index(target)],
         ):
             yield
 
@@ -65,9 +69,15 @@ class Lape:
             or rates.min() < 0
             or rates.max() > 1
         ):
-            raise ValueError("Expected activation probabilities for multiple languages")
+            raise ValueError(
+                "Expected activation probabilities for multiple languages"
+            )
         scores = rates.float()
-        cutoff = scores.flatten().kthvalue(max(1, round(scores.numel() * 0.95))).values
+        cutoff = (
+            scores.flatten()
+            .kthvalue(max(1, round(scores.numel() * 0.95)))
+            .values
+        )
         active = scores > cutoff
         p = scores / scores.sum(0, keepdim=True).clamp_min(1e-12)
         entropy = -(p * p.clamp_min(1e-12).log()).sum(0)
@@ -80,7 +90,9 @@ class Lape:
 
     @staticmethod
     @contextmanager
-    def gate(module: nn.Module, source: Tensor, boost: Tensor) -> Iterator[None]:
+    def gate(
+        module: nn.Module, source: Tensor, boost: Tensor
+    ) -> Iterator[None]:
         def replace(
             layer: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
         ) -> Tensor:

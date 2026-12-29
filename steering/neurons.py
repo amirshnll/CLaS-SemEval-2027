@@ -47,19 +47,24 @@ class GateEdit:
 
 
 class NeuronSteering:
-    def __init__(self, atlas: Atlas, profiles: Profiles, regulator: Regulator) -> None:
+    def __init__(
+        self, atlas: Atlas, profiles: Profiles, regulator: Regulator
+    ) -> None:
         self.profiles = profiles
         self.regulator = regulator
         self.selected = tuple(
             self.select(
-                atlas.channels.get(code, ()), max(0, profiles.gates.size(1) - 3)
+                atlas.channels.get(code, ()),
+                max(0, profiles.gates.size(1) - 3),
             )
             for code in regulator.targets
         )
         self.changes = torch.zeros_like(regulator.mix, dtype=torch.long)
 
     @staticmethod
-    def select(channels: tuple[Channel, ...], last: int) -> tuple[Channel, ...]:
+    def select(
+        channels: tuple[Channel, ...], last: int
+    ) -> tuple[Channel, ...]:
         groups: dict[int, list[Channel]] = defaultdict(list)
         for cell in sorted(channels, key=lambda x: -x.score):
             if (
@@ -69,7 +74,9 @@ class NeuronSteering:
             ):
                 groups[cell.layer].append(cell)
         if not groups:
-            raise ValueError("Missing selective neurons before the forecast boundary")
+            raise ValueError(
+                "Missing selective neurons before the forecast boundary"
+            )
         return tuple(
             max(groups.values(), key=lambda cells: sum(c.score for c in cells))
         )
@@ -97,9 +104,9 @@ class NeuronSteering:
                 groups[cell.layer].append((row, code, cell.index))
         with ExitStack() as stack:
             for layer, entries in groups.items():
-                positions, codes, ids = torch.tensor(entries, device=mix.device).unbind(
-                    1
-                )
+                positions, codes, ids = torch.tensor(
+                    entries, device=mix.device
+                ).unbind(1)
                 edit = GateEdit(
                     history,
                     positions,

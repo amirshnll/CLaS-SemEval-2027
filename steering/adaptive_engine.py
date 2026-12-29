@@ -58,10 +58,17 @@ class AdaptiveEngine:
             vectors, fluency=tuning.fluency if tuning else None
         )
         memory = SemanticMemory(
-            self.runtime, self.encoder, len(questions), corroborate=tuning is not None
+            self.runtime,
+            self.encoder,
+            len(questions),
+            corroborate=tuning is not None,
         )
         guard = FutureGuard(
-            memory, self.detector, questions, vectors, full_window=tuning is not None
+            memory,
+            self.detector,
+            questions,
+            vectors,
+            full_window=tuning is not None,
         )
         return GuidedProbe(
             batch.content,

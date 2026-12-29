@@ -51,7 +51,9 @@ class Portfolio:
         stamp = (
             data
             if "precision" in data
-            else json.loads(path.with_name("run.json").read_text(encoding="utf-8"))
+            else json.loads(
+                path.with_name("run.json").read_text(encoding="utf-8")
+            )
         )
         if (
             model not in (Model.AYA, Model.LLAMA)
@@ -62,7 +64,9 @@ class Portfolio:
             )
         ):
             raise ValueError("Mismatched steering calibration")
-        options = tuple(o for o in Selection.grid(model, 0) if o.method == "stream")
+        options = tuple(
+            o for o in Selection.grid(model, 0) if o.method == "stream"
+        )
         corpus = Corpus(folder)
         evidence: dict[Pair, Tensor] = {}
         examples: dict[str, Tensor] = {}
@@ -93,7 +97,9 @@ class Portfolio:
                     ):
                         raise ValueError("Invalid pair calibration")
                     scores.append(
-                        0.0 if f.empty else 0.55 * sample["hit"] + 0.45 * f.value
+                        0.0
+                        if f.empty
+                        else 0.55 * sample["hit"] + 0.45 * f.value
                     )
                 rows.append(scores)
             evidence[s, t] = examples[s].new_tensor(rows)
@@ -115,9 +121,13 @@ class Portfolio:
             if Observation.fingerprint(prompt.text) in self.excluded:
                 raise ValueError("Training and evaluation overlap")
             rows = self.evidence[prompt.pair]
-            weights = torch.softmax((self.examples[prompt.source] @ query) / 0.07, 0)
+            weights = torch.softmax(
+                (self.examples[prompt.source] @ query) / 0.07, 0
+            )
             scores = 0.65 * rows.mean(1) + 0.35 * (rows @ weights)
             result.append(
-                Decision(self.options[int(scores.argmax())], tuple(scores.tolist()))
+                Decision(
+                    self.options[int(scores.argmax())], tuple(scores.tolist())
+                )
             )
         return result

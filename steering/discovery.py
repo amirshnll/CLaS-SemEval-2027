@@ -21,9 +21,13 @@ class Components:
         cls, source: Sample, target: Sample, heads: int, count: int
     ) -> "Components":
         rates = LanguageSpace(
-            torch.stack([(s.neurons > 0).float().mean(0) for s in (source, target)])
+            torch.stack(
+                [(s.neurons > 0).float().mean(0) for s in (source, target)]
+            )
         )
-        neurons = torch.cat((rates.specific(1, count), rates.specific(0, count)))
+        neurons = torch.cat(
+            (rates.specific(1, count), rates.specific(0, count))
+        )
         shift = (target.heads - source.heads).mean(0).reshape(heads, -1)
         index = shift.norm(dim=1).argmax()
         width = shift.size(1)
@@ -84,7 +88,9 @@ class Discovery:
 
         def score() -> float:
             return (
-                float(self.vocabulary.expected(self.decoder.logits(batch)).mean())
+                float(
+                    self.vocabulary.expected(self.decoder.logits(batch)).mean()
+                )
                 - base
             )
 
@@ -116,8 +122,13 @@ class Discovery:
         heads = selection.project(
             layer.attention, right.heads - left.heads, selection.head
         )
-        axes = torch.stack([torch.zeros_like(direction), direction, neurons, heads])
-        limit = float((centers.centers[1] - centers.centers[0]).norm()) * self.strength
+        axes = torch.stack(
+            [torch.zeros_like(direction), direction, neurons, heads]
+        )
+        limit = (
+            float((centers.centers[1] - centers.centers[0]).norm())
+            * self.strength
+        )
         return Alternatives(
             normalize(axes, dim=-1) * limit,
             LanguageProbe.fit(left.residual, right.residual),
@@ -134,13 +145,17 @@ class Discovery:
     ) -> DiscoveryResult:
         n = len(source.ids)
         if n != len(target.ids) or n < 4 or not indices:
-            raise ValueError("Provide at least four aligned sentences and one layer")
+            raise ValueError(
+                "Provide at least four aligned sentences and one layer"
+            )
         split = n - max(1, n // 4)
         fit_left = Tokens(source.ids[:split], source.mask[:split])
         fit_right = Tokens(target.ids[:split], target.mask[:split])
         held_left = Tokens(source.ids[split:], source.mask[split:])
         held_right = Tokens(target.ids[split:], target.mask[split:])
-        base = float(self.vocabulary.expected(self.decoder.logits(held_left)).mean())
+        base = float(
+            self.vocabulary.expected(self.decoder.logits(held_left)).mean()
+        )
         results: list[tuple[Evidence, Alternatives]] = []
         for index in indices:
             layer = self.decoder.layer(index)
@@ -153,7 +168,9 @@ class Discovery:
             )
             donor = self._capture(layer, held_right)
             evidence = self._effects(index, held_left, selection, donor, base)
-            results.append((evidence, self._options(layer, selection, left, right)))
+            results.append(
+                (evidence, self._options(layer, selection, left, right))
+            )
         best, options = max(results, key=lambda entry: entry[0].strength)
         chosen = self.decoder.layer(best.layer)
         differences = options.vectors[:0]

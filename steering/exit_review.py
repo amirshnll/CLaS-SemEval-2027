@@ -40,7 +40,9 @@ class ExitReview:
     @staticmethod
     def compare(old: Review, new: Review, threshold: float) -> ExitComparison:
         pairs = list(zip(old.rows, new.rows, strict=True))
-        lost = tuple(i for i, (a, b) in enumerate(pairs) if a.hit and not b.hit)
+        lost = tuple(
+            i for i, (a, b) in enumerate(pairs) if a.hit and not b.hit
+        )
         gains = [i for i, (a, b) in enumerate(pairs) if not a.hit and b.hit]
         recovered = tuple(
             i
@@ -51,7 +53,8 @@ class ExitReview:
         unreliable = tuple(
             i
             for i in gains
-            if new.rows[i].fidelity.repetition_rate > 0.5 or new.rows[i].fidelity.empty
+            if new.rows[i].fidelity.repetition_rate > 0.5
+            or new.rows[i].fidelity.empty
         )
         new_loops = tuple(
             i
@@ -60,7 +63,8 @@ class ExitReview:
         )
         kept = [(a.fidelity, b.fidelity) for a, b in pairs if a.hit and b.hit]
         diff = [
-            a.fidelity.repetition_rate - b.fidelity.repetition_rate for a, b in pairs
+            a.fidelity.repetition_rate - b.fidelity.repetition_rate
+            for a, b in pairs
         ]
         wins = sum(d > 0 for d in diff)
         losses = sum(d < 0 for d in diff)
@@ -79,7 +83,11 @@ class ExitReview:
             < Reselection().recovered_floor
         ):
             reasons.append("recovered_similarity")
-        if kept and fmean(b.missing_numbers - a.missing_numbers for a, b in kept) > 0:
+        if (
+            kept
+            and fmean(b.missing_numbers - a.missing_numbers for a, b in kept)
+            > 0
+        ):
             reasons.append("numbers")
         if any(b.fidelity.empty for b in new.rows):
             reasons.append("empty")
@@ -119,7 +127,8 @@ class ExitReview:
             or len(set(keys)) != len(keys)
             or not all(keys)
             or any(
-                p.questions != keys or len(p.review.rows) != len(keys) for p in panels
+                p.questions != keys or len(p.review.rows) != len(keys)
+                for p in panels
             )
         ):
             raise ValueError("Compare the same independent questions in order")
@@ -132,5 +141,7 @@ class ExitReview:
         )
         rejected = {c.trial for c in comparisons if c.reasons}
         accepted = [t.review for t in trials if t.review.name not in rejected]
-        winner = min(accepted, key=lambda r: r.repetition, default=controls[0].review)
+        winner = min(
+            accepted, key=lambda r: r.repetition, default=controls[0].review
+        )
         return ExitDecision(winner.name, threshold, comparisons)

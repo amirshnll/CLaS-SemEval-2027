@@ -15,7 +15,8 @@ class Ballot:
 
     def __post_init__(self) -> None:
         if any(
-            value not in (None, 0, 1, 2) for value in (self.relevance, self.fluency)
+            value not in (None, 0, 1, 2)
+            for value in (self.relevance, self.fluency)
         ):
             raise ValueError("Expected a reference rating in the range 0 to 2")
 
@@ -55,13 +56,18 @@ class Quality:
         seed: int = 2027,
     ) -> Estimate:
         if not before or len(before) != len(after) or resamples < 100:
-            raise ValueError("Expected paired ratings and at least 100 resamples")
+            raise ValueError(
+                "Expected paired ratings and at least 100 resamples"
+            )
         delta = cls.measure(after).overall - cls.measure(before).overall
         generator = Random(seed)
         draws = []
         for _ in range(resamples):
             ids = generator.choices(range(len(before)), k=len(before))
-            a, b = (cls.measure([group[i] for i in ids]) for group in (before, after))
+            a, b = (
+                cls.measure([group[i] for i in ids])
+                for group in (before, after)
+            )
             draws.append(b.overall - a.overall)
         draws.sort()
         edge = resamples // 40
@@ -80,5 +86,8 @@ class Quality:
             relevance,
             fluency,
             float(harmonic(language, relevance, fluency)),
-            (sum(s.missing[0] for s in scores), sum(s.missing[1] for s in scores)),
+            (
+                sum(s.missing[0] for s in scores),
+                sum(s.missing[1] for s in scores),
+            ),
         )

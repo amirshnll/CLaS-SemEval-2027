@@ -39,9 +39,13 @@ class GuidedProbe(AdaptiveProbe):
     ) -> None:
         super().__init__(mask, None)
         if interval is not None and interval < 8:
-            raise ValueError("Feedback windows must allow at least eight tokens")
+            raise ValueError(
+                "Feedback windows must allow at least eight tokens"
+            )
         self.interval = interval
-        self.targets = (target,) * len(mask) if isinstance(target, str) else target
+        self.targets = (
+            (target,) * len(mask) if isinstance(target, str) else target
+        )
         if (
             len(self.targets) != len(mask)
             or len(choices) != len(mask)
@@ -54,9 +58,12 @@ class GuidedProbe(AdaptiveProbe):
                 or not policy.continuity
                 or any(c.estimates for c in choices)
             ):
-                raise ValueError("Uncalibrated effects require a continuity check")
+                raise ValueError(
+                    "Uncalibrated effects require a continuity check"
+                )
         elif any(
-            c.option not in effects.options or len(c.estimates) != len(effects.options)
+            c.option not in effects.options
+            or len(c.estimates) != len(effects.options)
             for c in choices
         ):
             raise ValueError("Missing or incompatible steering predictions")
@@ -75,7 +82,9 @@ class GuidedProbe(AdaptiveProbe):
         self.next_semantic = torch.zeros_like(self.step)
         self.lexical_seen = torch.zeros_like(self.applied)
         self.semantic: Tensor | None = None
-        self.predictions: dict[int, tuple[tuple[float, ...] | None, bool, bool]] = {}
+        self.predictions: dict[
+            int, tuple[tuple[float, ...] | None, bool, bool]
+        ] = {}
         self.guard.memory.reset()
 
     def begin(self, states: Tensor) -> None:
@@ -126,7 +135,9 @@ class GuidedProbe(AdaptiveProbe):
             return remaining
         return min(remaining, self.interval - step % self.interval)
 
-    def windows(self, history: Recurrence, first: Tensor, remaining: int) -> list[int]:
+    def windows(
+        self, history: Recurrence, first: Tensor, remaining: int
+    ) -> list[int]:
         remaining = self.budget(history.step, remaining)
         recent = torch.stack(history.matches[-64:]).count_nonzero(0)
         return [
@@ -145,7 +156,9 @@ class GuidedProbe(AdaptiveProbe):
             for i in rows:
                 self.predictions[i] = (None, False, True)
             return first.new_ones(len(rows))
-        estimate = self.effects.estimate(values, [self.options[i] for i in rows])
+        estimate = self.effects.estimate(
+            values, [self.options[i] for i in rows]
+        )
         semantic = (
             self.semantic[first].gt(0).tolist()
             if self.semantic is not None
@@ -183,7 +196,11 @@ class GuidedProbe(AdaptiveProbe):
         return first.new_tensor(allowed)
 
     def improves(
-        self, history: Recurrence, first: Tensor, current: Tensor, proposal: Tensor
+        self,
+        history: Recurrence,
+        first: Tensor,
+        current: Tensor,
+        proposal: Tensor,
     ) -> Tensor:
         super().improves(history, first, current, proposal)
         passed = []
@@ -201,7 +218,9 @@ class GuidedProbe(AdaptiveProbe):
                     i, history.step, history.tokens[i], forecast
                 )
                 if self.policy is not None and self.policy.continuity:
-                    good = Continuity(tuple(history.tokens[i].tolist())).allows(
+                    good = Continuity(
+                        tuple(history.tokens[i].tolist())
+                    ).allows(
                         review,
                         forecast,
                         self.targets[i],
@@ -209,9 +228,13 @@ class GuidedProbe(AdaptiveProbe):
                         joint=self.policy.joint,
                     )
                 elif semantic and self.policy is not None:
-                    good = self.policy.allows(review, forecast, self.targets[i])
+                    good = self.policy.allows(
+                        review, forecast, self.targets[i]
+                    )
                 else:
-                    good = review.allows(forecast, self.targets[i], semantic=semantic)
+                    good = review.allows(
+                        forecast, self.targets[i], semantic=semantic
+                    )
             effects, supported, approved = self.predictions[i]
             self.attempts[i].append(
                 Attempt(
@@ -233,7 +256,9 @@ class GuidedProbe(AdaptiveProbe):
     ) -> None:
         super().record(first, step, values, accepted)
         if self.policy is not None:
-            literal = first if self.semantic is None else first & self.semantic.eq(0)
+            literal = (
+                first if self.semantic is None else first & self.semantic.eq(0)
+            )
             self.lexical_seen |= literal
             rejected = first & ~self.applied
         elif self.semantic is not None:

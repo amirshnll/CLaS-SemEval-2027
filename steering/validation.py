@@ -76,13 +76,15 @@ class Validation:
     def save(path: Path, value: object) -> None:
         temp = path.with_suffix(".tmp")
         temp.write_text(
-            json.dumps(value, ensure_ascii=False, allow_nan=False), encoding="utf-8"
+            json.dumps(value, ensure_ascii=False, allow_nan=False),
+            encoding="utf-8",
         )
         temp.replace(path)
 
     def inputs(self, stage: str) -> dict[Key, Prompt]:
         questions = {
-            s: self.corpus.lines(s) for s in {src for src, _ in Evaluation.pairs()}
+            s: self.corpus.lines(s)
+            for s in {src for src, _ in Evaluation.pairs()}
         }
         if any(len(q) != 70 for q in questions.values()):
             raise ValueError("Expected 70 validation questions")
@@ -100,7 +102,8 @@ class Validation:
             det = system.main.detector
         for start in range(0, len(keys), self.batch):
             path = folder / f"batch{start:05}.json"
-            batch = keys[start : start + self.batch]
+            stop = start + self.batch
+            batch = keys[start:stop]
             if path.exists():
                 existing = json.loads(path.read_text())
                 if [tuple(r["key"]) for r in existing] != batch or any(
@@ -138,7 +141,10 @@ class Validation:
             if stage != "summary":
                 judge = Judge(
                     Runtime.load(
-                        Judge.repository, Judge.revision, Precision.FP16, self.device
+                        Judge.repository,
+                        Judge.revision,
+                        Precision.FP16,
+                        self.device,
                     ),
                     28,
                     21200,
@@ -160,15 +166,20 @@ class Validation:
                         for j, r in enumerate(rows):
                             s, t, i = r["key"]
                             f = monitor.folder / path.stem / str(j)
-                            Submission(f, pairs[s, t], self.model.value, METHOD).write(
-                                s, t, [r["input"]], [r["output"]]
-                            )
+                            Submission(
+                                f, pairs[s, t], self.model.value, METHOD
+                            ).write(s, t, [r["input"]], [r["output"]])
                             files.append(f / f"{s}_to_{t}.json")
                         temp = monitor.folder / path.stem / "judge.jsonl"
                         judge.run(files, temp)
                         temp.replace(ledger)
-                records = [json.loads(line) for line in ledger.read_text().splitlines()]
-                values = {(r["index"], r["metric"]): r["value"] for r in records}
+                records = [
+                    json.loads(line)
+                    for line in ledger.read_text().splitlines()
+                ]
+                values = {
+                    (r["index"], r["metric"]): r["value"] for r in records
+                }
                 if len(records) != len(values) or len(values) != 2 * len(rows):
                     raise ValueError("Incomplete judge output")
                 for j, r in enumerate(rows):
@@ -182,21 +193,28 @@ class Validation:
                     outputs[key] = (r["input"], r["output"])
             if not set(inputs).issubset(grades):
                 raise ValueError("Missing validation answers")
-        by_pair: dict[tuple[str, str], list[Ballot]] = {pair: [] for pair in pairs}
+        by_pair: dict[tuple[str, str], list[Ballot]] = {
+            pair: [] for pair in pairs
+        }
         for (src, tgt, _), vote in grades.items():
             by_pair[src, tgt].append(vote)
         results = {}
         for track in Evaluation.tracks:
             targets = track.pairs()
             pair_votes = [by_pair[pair] for pair in targets]
-            label = track.name if track.name != "t3" else "t3-" + track.destination
+            label = (
+                track.name if track.name != "t3" else "t3-" + track.destination
+            )
             results[label] = {
                 "n": sum(map(len, pair_votes)),
                 "scores": asdict(Quality.macro(pair_votes)),
             }
             if stage == "summary":
                 book = Submission(
-                    self.root / "outputs" / label, track, self.model.value, METHOD
+                    self.root / "outputs" / label,
+                    track,
+                    self.model.value,
+                    METHOD,
                 )
                 for s, t in targets:
                     questions, answers = zip(
@@ -209,7 +227,8 @@ class Validation:
     def run(self, stage: str, action: str) -> None:
         (self.root / stage).mkdir(exist_ok=True, parents=True)
         monitor = Monitor(
-            self.root / "performance" / f"{stage}-{action}-{time_ns()}", interval=5
+            self.root / "performance" / f"{stage}-{action}-{time_ns()}",
+            interval=5,
         )
         if action == "generate":
             self.generate(stage, monitor)
@@ -227,7 +246,9 @@ def main() -> None:
     parser.add_argument(
         "--stage", required=True, choices=(*Evaluation.stages, "summary")
     )
-    parser.add_argument("--action", required=True, choices=["generate", "grade"])
+    parser.add_argument(
+        "--action", required=True, choices=["generate", "grade"]
+    )
     parser.add_argument("--batch", type=int, default=40)
     args = parser.parse_args()
     Validation(

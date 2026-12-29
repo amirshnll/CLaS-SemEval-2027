@@ -39,7 +39,9 @@ class Coverage:
         return {code: "de" if code == "en" else "en" for code in TRACK_LANGS}
 
     @staticmethod
-    def candidates(targets: Sequence[str], layers: Sequence[int]) -> list[Candidate]:
+    def candidates(
+        targets: Sequence[str], layers: Sequence[int]
+    ) -> list[Candidate]:
         options = [
             (1.0, 4, 1.0, 0.0),
             (1.5, 4, 0.5, 0.0),
@@ -93,7 +95,9 @@ class Preparation:
             for t, r in result.items()
         }
         path = self.experiment.reports / source / "settings.json"
-        path.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
+        path.write_text(
+            json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
+        )
         for t, r in result.items():
             print(source, t, r.setting, r.rate, round(r.score, 3), flush=True)
         return result
@@ -102,17 +106,23 @@ class Preparation:
     def prepare(self, calibration: Corpus, selection: Corpus) -> None:
         chosen: dict[str, Ranking] = {}
         for source in dict.fromkeys(self.coverage.sources.values()):
-            data = Development(calibration.lines(source), selection.lines(source))
+            data = Development(
+                calibration.lines(source), selection.lines(source)
+            )
             chosen.update(self.select(source, data))
         settings = self.experiment.settings
         with Monitor(self.experiment.reports).stage("export"):
             for source, target in self.coverage.pairs:
-                key = settings.model.identity(source, target, settings.precision)
+                key = settings.model.identity(
+                    source, target, settings.precision
+                )
                 vectors = self.sweep.centers.direction(source, target)
                 prefix = vectors.prefix(chosen[target].setting)
                 self.experiment.store.save_prefix(key, prefix)
                 self.experiment.store.resolve(key, self.sweep.runtime.device)
-        print("Verified", len(self.coverage.pairs), "language pairs", flush=True)
+        print(
+            "Verified", len(self.coverage.pairs), "language pairs", flush=True
+        )
 
 
 def main() -> None:
@@ -122,21 +132,29 @@ def main() -> None:
     )
     parser.add_argument("--precision", type=Precision, default=Precision.BF16)
     parser.add_argument("--device", type=int, default=0)
-    parser.add_argument("--t3-target", default="ja", choices=["ja", "de", "ru"])
+    parser.add_argument(
+        "--t3-target", default="ja", choices=["ja", "de", "ru"]
+    )
     parser.add_argument("--reports", required=True, type=Path)
     parser.add_argument("--plans", required=True, type=Path)
     parser.add_argument("--train-dir", type=Path, default=Path("data/train"))
     parser.add_argument("--calibration-dir", type=Path, required=True)
     parser.add_argument("--selection-dir", type=Path, required=True)
-    parser.add_argument("--contrasts", type=Path, default=Path("contrasts.tsv"))
-    parser.add_argument("--layers", type=int, nargs="+", default=[10, 16, 19, 22])
+    parser.add_argument(
+        "--contrasts", type=Path, default=Path("contrasts.tsv")
+    )
+    parser.add_argument(
+        "--layers", type=int, nargs="+", default=[10, 16, 19, 22]
+    )
     parser.add_argument("--batch", type=int, default=56)
     args = parser.parse_args()
     monitor = Monitor(args.reports)
     device = torch.device("cuda", args.device)
     model: Model = args.model
     coverage = Coverage(args.t3_target)
-    settings = Settings(model, args.precision, Track("t3", args.t3_target), args.batch)
+    settings = Settings(
+        model, args.precision, Track("t3", args.t3_target), args.batch
+    )
     store = PlanStore(args.plans)
     if any(
         store.path(model.identity(s, t, args.precision)).exists()
@@ -144,13 +162,17 @@ def main() -> None:
     ):
         raise FileExistsError("Use a separate folder for multilingual plans")
     with monitor.stage("load"):
-        runtime = Runtime.load(model.value, model.revision, args.precision, device)
+        runtime = Runtime.load(
+            model.value, model.revision, args.precision, device
+        )
         experiment = Experiment(runtime, settings, store, args.reports)
         encoder = Encoder.load(device)
         detector = Detector.load()
         (args.reports / "run.json").write_text(
             json.dumps(
-                vars(args) | {"revision": model.revision}, default=str, indent=2
+                vars(args) | {"revision": model.revision},
+                default=str,
+                indent=2,
             ),
             encoding="utf-8",
         )
@@ -159,7 +181,12 @@ def main() -> None:
         if paired is None:
             raise ValueError("Provide semantic contrasts")
         centers = Centers.collect(
-            runtime, Corpus(args.train_dir), TRACK_LANGS, args.layers, 32, paired
+            runtime,
+            Corpus(args.train_dir),
+            TRACK_LANGS,
+            args.layers,
+            32,
+            paired,
         )
     sweep = Sweep(runtime, centers, detector, encoder, args.batch)
     job = Preparation(sweep, coverage, experiment, args.layers)

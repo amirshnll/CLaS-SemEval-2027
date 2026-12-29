@@ -17,7 +17,8 @@ class Envelope:
 
     def __post_init__(self) -> None:
         if not 0 <= self.context <= 1 or not all(
-            0 <= value <= 2 for value in (self.prompt, self.opening, self.sustain)
+            0 <= value <= 2
+            for value in (self.prompt, self.opening, self.sustain)
         ):
             raise ValueError("Invalid steering multiplier")
 
@@ -72,12 +73,16 @@ class TokenControl:
             raise ValueError("Expected one steering schedule per question")
         risk = torch.tensor(
             [
-                0.5 * (1 - e.fluency) + 0.3 * e.repetition + 0.2 * (1 - e.relevance)
+                0.5 * (1 - e.fluency)
+                + 0.3 * e.repetition
+                + 0.2 * (1 - e.relevance)
                 for e in estimates
             ],
             device=device,
         )
-        drift = torch.tensor([1 - e.language for e in estimates], device=device)
+        drift = torch.tensor(
+            [1 - e.language for e in estimates], device=device
+        )
         if scale is not None and (
             scale.shape != drift.shape or scale.device != drift.device
         ):
@@ -91,10 +96,14 @@ class TokenControl:
             if taper is not None
             else None,
             scale,
-            risk.new_tensor([(e.prompt, e.opening, e.sustain) for e in envelopes])
+            risk.new_tensor(
+                [(e.prompt, e.opening, e.sustain) for e in envelopes]
+            )
             if envelopes is not None
             else None,
-            cls.prompt_weights(envelopes, content, risk.device) if envelopes else None,
+            cls.prompt_weights(envelopes, content, risk.device)
+            if envelopes
+            else None,
         )
 
     def fork(self, rows: Tensor) -> "TokenControl":
@@ -104,10 +113,18 @@ class TokenControl:
             self.rescue.index_select(0, rows),
             torch.zeros_like(light, dtype=torch.long),
             torch.zeros_like(light),
-            self.taper.index_select(0, rows) if self.taper is not None else None,
-            self.scale.index_select(0, rows) if self.scale is not None else None,
-            self.envelope.index_select(0, rows) if self.envelope is not None else None,
-            self.context.index_select(0, rows) if self.context is not None else None,
+            self.taper.index_select(0, rows)
+            if self.taper is not None
+            else None,
+            self.scale.index_select(0, rows)
+            if self.scale is not None
+            else None,
+            self.envelope.index_select(0, rows)
+            if self.envelope is not None
+            else None,
+            self.context.index_select(0, rows)
+            if self.context is not None
+            else None,
         )
 
     def scheduled(self, history: Recurrence, base: Tensor) -> Tensor:
@@ -135,7 +152,9 @@ class TokenControl:
         if history.step <= 8:
             return base
         active = history.active & update.ne(0).any(1) & base.gt(0)
-        alignment = cosine_similarity(states[:, -1].float(), update.float(), dim=1)
+        alignment = cosine_similarity(
+            states[:, -1].float(), update.float(), dim=1
+        )
         signal = (alignment * 8.0).tanh()
         strength = (
             1.0

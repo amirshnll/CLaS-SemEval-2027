@@ -32,7 +32,9 @@ class Protection:
             raise ValueError("Negative protection rank")
         if not rank or not contrasts.numel():
             return cls(contrasts[:0])
-        _, values, axes = torch.linalg.svd(contrasts.float(), full_matrices=False)
+        _, values, axes = torch.linalg.svd(
+            contrasts.float(), full_matrices=False
+        )
         return cls(axes[values > values[0] * 1e-5][:rank])
 
     def apply(self, delta: Tensor) -> Tensor:

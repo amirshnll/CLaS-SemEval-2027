@@ -14,7 +14,9 @@ from steering.rollout import Rollout
 
 
 class Watch:
-    def __init__(self, preview: Preview, history: Recurrence, gain: float) -> None:
+    def __init__(
+        self, preview: Preview, history: Recurrence, gain: float
+    ) -> None:
         if preview.cues is None or not 0 <= gain <= 10:
             raise ValueError("Expected language cues and bounded gain")
         self.preview = preview
@@ -30,7 +32,9 @@ class Watch:
 
     @staticmethod
     def ready(h: Recurrence) -> Tensor:
-        return torch.logical_and(h.active, (h.last == 0) | (h.step - h.last >= 8))
+        return torch.logical_and(
+            h.active, (h.last == 0) | (h.step - h.last >= 8)
+        )
 
     def issue(self, h: Recurrence, paths: Tensor) -> None:
         if (
@@ -69,7 +73,9 @@ class Watch:
         matches = h.tokens[:, -elapsed:].eq(self.paths[:, :elapsed]).all(1)
         due = (frame[:, 1] == elapsed + 1) & matches & self.ready(h)
         risk = self.preview.risk(h.tokens, scores)
-        confirmed = self.preview.alert(risk, due) & self.foreign(scores.argmax(1))
+        confirmed = self.preview.alert(risk, due) & self.foreign(
+            scores.argmax(1)
+        )
         gain = self.gain * risk * confirmed
         frame[:, 2].copy_(torch.where(due, risk, frame[:, 2]))
         frame[:, 3].copy_(torch.where(due, gain, frame[:, 3]))
@@ -80,7 +86,12 @@ class Watch:
             return [[] for _ in range(len(self.last))]
         return [
             [
-                {"step": int(step), "lead": int(lead), "risk": risk, "gain": gain}
+                {
+                    "step": int(step),
+                    "lead": int(lead),
+                    "risk": risk,
+                    "gain": gain,
+                }
                 for step, lead, risk, gain in row
                 if lead
             ]
@@ -90,7 +101,12 @@ class Watch:
 
 class Horizon:
     def __init__(
-        self, preview: Preview, gain: float, branch: Rollout, mask: Tensor, width: int
+        self,
+        preview: Preview,
+        gain: float,
+        branch: Rollout,
+        mask: Tensor,
+        width: int,
     ) -> None:
         if type(width) is not int or not 6 <= width <= 16:
             raise ValueError("Expected 6 to 16 tokens for a sustained switch")
@@ -141,7 +157,9 @@ class Horizon:
                 )
                 if self.gain:
                     scores = Lookahead.project(decoder, adjusted[:, 0])
-                paths = self.branch.extend(scores.argmax(1), cache, mask, self.width)
+                paths = self.branch.extend(
+                    scores.argmax(1), cache, mask, self.width
+                )
                 watch.issue(history, paths)
             return adjusted
 

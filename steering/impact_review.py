@@ -9,7 +9,9 @@ class Grade:
 
     def __post_init__(self) -> None:
         for value in (self.relevance, self.fluency):
-            if value is not None and (type(value) is not int or not 0 <= value <= 2):
+            if value is not None and (
+                type(value) is not int or not 0 <= value <= 2
+            ):
                 raise ValueError("Expected a judge rating from zero to two")
 
 
@@ -31,8 +33,12 @@ class GradeChanges:
     losses: int
 
     @classmethod
-    def count(cls, pairs: Sequence[tuple[int | None, int | None]]) -> "GradeChanges":
-        differences = [b - a for a, b in pairs if a is not None and b is not None]
+    def count(
+        cls, pairs: Sequence[tuple[int | None, int | None]]
+    ) -> "GradeChanges":
+        differences = [
+            b - a for a, b in pairs if a is not None and b is not None
+        ]
         return cls(
             len(differences),
             sum(x > 0 for x in differences),
@@ -78,5 +84,7 @@ class ImpactReview:
             GradeChanges.count(
                 [(r.before.relevance, r.after.relevance) for r in changed]
             ),
-            GradeChanges.count([(r.before.fluency, r.after.fluency) for r in changed]),
+            GradeChanges.count(
+                [(r.before.fluency, r.after.fluency) for r in changed]
+            ),
         )

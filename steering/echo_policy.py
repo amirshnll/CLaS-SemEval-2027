@@ -20,11 +20,14 @@ class EchoPolicy:
         ):
             raise ValueError("Invalid echo policy")
 
-    def control(self, directions: PairDirections, limit: int) -> EchoControl | None:
+    def control(
+        self, directions: PairDirections, limit: int
+    ) -> EchoControl | None:
         if limit <= EchoControl.opening:
             return None
         strengths = [
-            self.strength if t == self.bank.target else 0.0 for _, t in directions.pairs
+            self.strength if t == self.bank.target else 0.0
+            for _, t in directions.pairs
         ]
         if not any(strengths):
             return None

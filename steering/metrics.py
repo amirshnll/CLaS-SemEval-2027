@@ -40,7 +40,11 @@ class Nvidia:
     def _value(raw: str) -> float | None:
         value = raw.strip().removeprefix("P")
         try:
-            number = float(int(value, 16)) if value.startswith("0x") else float(value)
+            number = (
+                float(int(value, 16))
+                if value.startswith("0x")
+                else float(value)
+            )
         except ValueError:
             return None
         return number if math.isfinite(number) else None
@@ -113,7 +117,9 @@ class Host:
             "cpu.load_1m": os.getloadavg()[0],
         }
         for key in ("user", "system", "iowait", "steal"):
-            row[f"cpu.{key}_pct"] = None if self._prime else getattr(times, key, None)
+            row[f"cpu.{key}_pct"] = (
+                None if self._prime else getattr(times, key, None)
+            )
         for i, value in enumerate(cores):
             row[f"cpu.core{i}_pct"] = None if self._prime else value
         return row
@@ -140,7 +146,9 @@ class Host:
                 "disk.used_pct": disk.percent,
                 "process.rss_mib": proc.memory_info().rss / 2**20,
                 "process.threads": proc.num_threads(),
-                "process.cpu_pct": None if cpu_rate is None else 100 * cpu_rate,
+                "process.cpu_pct": None
+                if cpu_rate is None
+                else 100 * cpu_rate,
                 "process.open_fds": proc.num_fds(),
             }
         )

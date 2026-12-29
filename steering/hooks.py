@@ -45,7 +45,9 @@ class Recorder:
     @property
     def sample(self) -> Sample:
         return Sample(
-            self._values["neurons"], self._values["heads"], self._values["residual"]
+            self._values["neurons"],
+            self._values["heads"],
+            self._values["residual"],
         )
 
     @contextmanager
@@ -58,7 +60,9 @@ class Recorder:
             stack.enter_context(
                 self.layer.attention.register_forward_pre_hook(self._heads)
             )
-            stack.enter_context(self.layer.block.register_forward_hook(self._residual))
+            stack.enter_context(
+                self.layer.block.register_forward_hook(self._residual)
+            )
             yield
 
 
@@ -72,7 +76,9 @@ class Patch:
         self, module: nn.Module, inputs: tuple[Tensor, ...]
     ) -> tuple[Tensor, ...]:
         values = inputs[0].clone()
-        values[:, -1, self.indices] = self.donor[:, self.indices].to(values.dtype)
+        values[:, -1, self.indices] = self.donor[:, self.indices].to(
+            values.dtype
+        )
         return (values, *inputs[1:])
 
     @contextmanager

@@ -38,7 +38,9 @@ class Lookahead:
         self, decoder: Decoder, history: Recurrence, axis: Tensor
     ) -> Iterator[None]:
         layer = decoder.layer(self.layer(decoder))
-        with self.attach(layer.block, history, axis, partial(self.project, decoder)):
+        with self.attach(
+            layer.block, history, axis, partial(self.project, decoder)
+        ):
             yield
 
     @contextmanager

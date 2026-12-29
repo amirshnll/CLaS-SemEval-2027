@@ -30,11 +30,15 @@ class ErrorProfile:
     indices: list[int]
 
     @classmethod
-    def measure(cls, votes: Sequence[Ballot], answers: Sequence[str]) -> "ErrorProfile":
+    def measure(
+        cls, votes: Sequence[Ballot], answers: Sequence[str]
+    ) -> "ErrorProfile":
         if not votes or len(votes) != len(answers):
             raise ValueError("Align ratings and answers first")
         repeats = [Fidelity.repetition(a) for a in answers]
-        relevance = [b.relevance if b.relevance is not None else 3 for b in votes]
+        relevance = [
+            b.relevance if b.relevance is not None else 3 for b in votes
+        ]
         weak = [i for i, r in enumerate(relevance) if r < 2]
         wrong = [i for i, b in enumerate(votes) if not b.hit]
         repeated = [i for i, r in enumerate(repeats) if r > 0.5]
@@ -87,7 +91,9 @@ class Components:
         return Prefix(self.layer, 1, self.prefix.vector)
 
     @contextmanager
-    def apply(self, runtime: Runtime, batch: Tokens, full: bool) -> Iterator[None]:
+    def apply(
+        self, runtime: Runtime, batch: Tokens, full: bool
+    ) -> Iterator[None]:
         decoder = runtime.decoder
         if full and isinstance(self.plan, Plan):
             with self.plan.intervene(decoder, batch=batch):
@@ -107,7 +113,11 @@ class Diagnosis:
 
     @torch.inference_mode()
     def inspect(
-        self, source: str, questions: list[str], profile: ErrorProfile, limit: int
+        self,
+        source: str,
+        questions: list[str],
+        profile: ErrorProfile,
+        limit: int,
     ) -> dict[str, object]:
         target = self.evaluator.target
         key = self.model.identity(source, target, Precision.FP16)
@@ -133,11 +143,15 @@ class Diagnosis:
             assessment = self.evaluator.assess(trial.reference, replies)
             data[name] = [
                 {"index": i, "answer": a, **asdict(r)}
-                for i, a, r in zip(profile.indices, replies, assessment, strict=True)
+                for i, a, r in zip(
+                    profile.indices, replies, assessment, strict=True
+                )
             ]
         return data
 
-    def run(self, scores: Path, questions: Corpus, root: Path, limit: int) -> None:
+    def run(
+        self, scores: Path, questions: Corpus, root: Path, limit: int
+    ) -> None:
         record = json.loads(scores.read_text(encoding="utf-8"))
         if record["model"] != self.model.value or not 1 <= limit <= 1024:
             raise ValueError("Invalid experiment")
@@ -146,20 +160,22 @@ class Diagnosis:
             name = f"{source}_to_{target}"
             with Monitor(root).stage(name):
                 info = record["pairs"][name]
-                rows = json.loads(Path(info["path"]).read_text(encoding="utf-8"))[
-                    "results"
-                ]
+                rows = json.loads(
+                    Path(info["path"]).read_text(encoding="utf-8")
+                )["results"]
                 prompts = questions.lines(source)
-                if prompts != [r["original_prompt"] for r in rows] or prompts != [
-                    r["input"] for r in rows
-                ]:
+                if prompts != [
+                    r["original_prompt"] for r in rows
+                ] or prompts != [r["input"] for r in rows]:
                     raise ValueError("Questions were changed")
                 profile = ErrorProfile.measure(
-                    [Ballot(**b) for b in info["ballots"]], [r["output"] for r in rows]
+                    [Ballot(**b) for b in info["ballots"]],
+                    [r["output"] for r in rows],
                 )
                 analysis = self.inspect(source, prompts, profile, limit)
                 (root / name / "ablation.json").write_text(
-                    json.dumps(analysis, ensure_ascii=False, indent=2), encoding="utf-8"
+                    json.dumps(analysis, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
                 )
                 summary[name] = asdict(profile)
                 print(name, profile, flush=True)
@@ -184,10 +200,16 @@ def main() -> None:
     model: Model = args.model
     device = torch.device("cuda", args.device)
     with Monitor(args.out).stage("setup"):
-        runtime = Runtime.load(model.value, model.revision, Precision.FP16, device)
-        evaluator = Evaluator(Encoder.load(device), Detector.load(), args.target)
+        runtime = Runtime.load(
+            model.value, model.revision, Precision.FP16, device
+        )
+        evaluator = Evaluator(
+            Encoder.load(device), Detector.load(), args.target
+        )
         diagnosis = Diagnosis(runtime, evaluator, PlanStore(args.plans), model)
-    diagnosis.run(args.scores, Corpus(args.questions_dir), args.out, args.limit)
+    diagnosis.run(
+        args.scores, Corpus(args.questions_dir), args.out, args.limit
+    )
 
 
 if __name__ == "__main__":

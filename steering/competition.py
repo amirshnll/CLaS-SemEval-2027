@@ -33,7 +33,10 @@ class Track:
     destination: str = "ja"
 
     def pairs(self) -> list[tuple[str, str]]:
-        if self.name not in {"t1", "t2", "t3"} or self.destination not in T3_TARGETS:
+        if (
+            self.name not in {"t1", "t2", "t3"}
+            or self.destination not in T3_TARGETS
+        ):
             raise ValueError("Invalid track or T3 target")
         return cast(list[tuple[str, str]], pairs(self.name, self.destination))
 
@@ -71,7 +74,11 @@ class Submission:
     method: str
 
     def write(
-        self, source: str, target: str, questions: list[str], outputs: list[str]
+        self,
+        source: str,
+        target: str,
+        questions: list[str],
+        outputs: list[str],
     ) -> None:
         results = [
             {"question_idx": i, "input": q, "output": a, "original_prompt": q}
@@ -88,5 +95,6 @@ class Submission:
         self.folder.mkdir(parents=True, exist_ok=True)
         path = self.folder / f"{source}_to_{target}.json"
         path.write_text(
-            json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps(document, ensure_ascii=False, indent=2),
+            encoding="utf-8",
         )

@@ -19,7 +19,9 @@ class Forecast:
     def choose(self) -> Tensor:
         gain, meaning, repeat = self.effects.unbind(-1)
         safe = (
-            (meaning >= -self.tolerance) & (repeat <= self.tolerance) & self.supported
+            (meaning >= -self.tolerance)
+            & (repeat <= self.tolerance)
+            & self.supported
         )
         advantage = (gain - self.error).masked_fill(~safe, -torch.inf)
         best, index = advantage.max(1)
@@ -94,7 +96,12 @@ class EffectModel:
 
     @classmethod
     def jackknife(
-        cls, x: Tensor, gains: Tensor, groups: Tensor, center: Tensor, scale: Tensor
+        cls,
+        x: Tensor,
+        gains: Tensor,
+        groups: Tensor,
+        center: Tensor,
+        scale: Tensor,
     ) -> Tensor:
         identifiers: list[int] = sorted(set(groups.tolist()))
         if len(identifiers) < cls.minimum_questions:
@@ -109,7 +116,9 @@ class EffectModel:
             estimate = Policy._regress(design, gains[keep])
             slope = estimate[:-1] / spread[:, None]
             intercept = estimate[-1] + (center - location) @ slope
-            estimates.append(torch.cat((slope * scale[:, None], intercept[None])))
+            estimates.append(
+                torch.cat((slope * scale[:, None], intercept[None]))
+            )
         fits = torch.stack(estimates)
         return (fits - fits.mean(0)) * sqrt((len(fits) - 1) / len(fits))
 
@@ -124,7 +133,9 @@ class EffectModel:
             or not torch.isfinite(x).all()
             or not torch.isfinite(y).all()
         ):
-            raise ValueError("Expected at least 28 complete matched observations")
+            raise ValueError(
+                "Expected at least 28 complete matched observations"
+            )
         center = x.mean(0)
         scale = x.std(0).clamp_min(1e-4)
         design = cls.design((x - center) / scale)
@@ -153,7 +164,9 @@ class EffectModel:
         }
 
     @classmethod
-    def read(cls, values: dict[str, object], device: torch.device) -> "EffectModel":
+    def read(
+        cls, values: dict[str, object], device: torch.device
+    ) -> "EffectModel":
         if set(values) != set(cls.fields):
             raise ValueError("Missing or unexpected parameters")
         return cls(
@@ -171,7 +184,11 @@ class Feedback:
     duration: ClassVar[int] = 8
 
     def observe(self, step: int) -> bool:
-        return step == 0 or step in self.steps or step - self.duration in self.steps
+        return (
+            step == 0
+            or step in self.steps
+            or step - self.duration in self.steps
+        )
 
     def choose(self, step: int, features: Tensor) -> Tensor:
         if step in self.steps:

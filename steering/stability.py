@@ -21,11 +21,18 @@ class Stability:
     @staticmethod
     def infer(prefix: Prefix, direction: Tensor, count: int) -> Setting:
         ratio = float(
-            (prefix.vector @ direction) / direction.square().sum().clamp_min(1e-10)
+            (prefix.vector @ direction)
+            / direction.square().sum().clamp_min(1e-10)
         )
-        if not torch.allclose(prefix.vector, ratio * direction, atol=1e-4, rtol=1e-3):
-            raise ValueError("The reference direction does not reproduce this prefix")
-        return Setting(prefix.layer, count, ratio, prefix.steps, prefix.context)
+        if not torch.allclose(
+            prefix.vector, ratio * direction, atol=1e-4, rtol=1e-3
+        ):
+            raise ValueError(
+                "The reference direction does not reproduce this prefix"
+            )
+        return Setting(
+            prefix.layer, count, ratio, prefix.steps, prefix.context
+        )
 
     @staticmethod
     def windows(size: int, offsets: Sequence[int]) -> list[int]:
@@ -47,7 +54,9 @@ class Stability:
 
     @classmethod
     def paired(
-        cls, baselines: Sequence[Sequence[bool]], replicates: Sequence[Sequence[bool]]
+        cls,
+        baselines: Sequence[Sequence[bool]],
+        replicates: Sequence[Sequence[bool]],
     ) -> "Stability":
         if len(replicates) < 3:
             raise ValueError("Expected at least three replicas")
@@ -58,5 +67,8 @@ class Stability:
         change = Estimate.cluster(differences)
         rates = [fmean(r) for r in replicates]
         return cls(
-            rates, min(fmean(r) for r in differences), max(rates) - min(rates), change
+            rates,
+            min(fmean(r) for r in differences),
+            max(rates) - min(rates),
+            change,
         )

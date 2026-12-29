@@ -38,9 +38,13 @@ class Observation:
         if (
             point.step < 1
             or point.applied
-            or any(type(x) is not int or abs(x) > 2 for x in (relevance, fluency))
+            or any(
+                type(x) is not int or abs(x) > 2 for x in (relevance, fluency)
+            )
         ):
-            raise ValueError("Expected unmodified prefix and two paired grades")
+            raise ValueError(
+                "Expected unmodified prefix and two paired grades"
+            )
         a, b = before.fidelity, after.fidelity
         harm = (
             b.empty
@@ -110,9 +114,15 @@ class ResponseEffect:
                 for r in rows
             )
         ):
-            raise ValueError("Expected independent finite paired interventions")
-        x = torch.tensor([r.features for r in rows], dtype=torch.float32, device=device)
-        y = torch.tensor([r.effects for r in rows], dtype=torch.float32, device=device)
+            raise ValueError(
+                "Expected independent finite paired interventions"
+            )
+        x = torch.tensor(
+            [r.features for r in rows], dtype=torch.float32, device=device
+        )
+        y = torch.tensor(
+            [r.effects for r in rows], dtype=torch.float32, device=device
+        )
         center = x.mean(0)
         scale = x.std(0).clamp_min(1e-4)
         return cls(questions, center, scale, (x - center) / scale, y)

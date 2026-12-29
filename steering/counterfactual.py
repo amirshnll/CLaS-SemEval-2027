@@ -19,7 +19,9 @@ class Trajectory:
     ended: bool
 
     @classmethod
-    def read(cls, ids: list[int], lags: list[int], stops: set[int]) -> "Trajectory":
+    def read(
+        cls, ids: list[int], lags: list[int], stops: set[int]
+    ) -> "Trajectory":
         tokens = []
         matches = 0
         for token, lag in zip(ids, lags, strict=True):
@@ -59,7 +61,9 @@ class PairedRollout:
     @contextmanager
     def capture(self) -> Iterator[None]:
         def remember(
-            module: nn.Module, args: tuple[Tensor, ...], kwargs: dict[str, object]
+            module: nn.Module,
+            args: tuple[Tensor, ...],
+            kwargs: dict[str, object],
         ) -> None:
             cache = kwargs.get("past_key_values")
             if not isinstance(cache, DynamicCache):
@@ -79,10 +83,14 @@ class PairedRollout:
         for i, (key, value) in enumerate(self.cache):
             if key.size(2) != length - int(i > self.layer):
                 raise ValueError("Cache and intervention positions disagree")
-            pairs.append((key.index_select(0, rows), value.index_select(0, rows)))
+            pairs.append(
+                (key.index_select(0, rows), value.index_select(0, rows))
+            )
         return DynamicCache(ddp_cache_data=pairs)
 
-    def _next(self, states: Tensor, cache: DynamicCache, mask: Tensor) -> Tensor:
+    def _next(
+        self, states: Tensor, cache: DynamicCache, mask: Tensor
+    ) -> Tensor:
         positions = mask.long().sum(1, keepdim=True) - 1
         rotary = self.shadow.model.get_submodule("model.rotary_emb")
         embeddings = rotary(states, positions)
@@ -127,14 +135,20 @@ class PairedRollout:
         rows = selected.nonzero().flatten().repeat_interleave(2)
         branch = history.fork(rows)
         prompt = self.mask.index_select(0, rows)
-        mask = torch.cat((prompt, prompt.new_ones((len(rows), history.step))), 1)
+        mask = torch.cat(
+            (prompt, prompt.new_ones((len(rows), history.step))), 1
+        )
         self.rollout.check_length(mask.size(1) + width - 1)
         cache = self._prefix(rows, mask.size(1))
-        states = torch.stack((control[selected], treatment[selected]), 1).flatten(0, 1)
+        states = torch.stack(
+            (control[selected], treatment[selected]), 1
+        ).flatten(0, 1)
         first = self._next(states[:, None], cache, mask)
         embedding = self.shadow.model.get_submodule("model.embed_tokens")
         hooks = (
-            resume(self.shadow, branch, rows) if resume is not None else nullcontext()
+            resume(self.shadow, branch, rows)
+            if resume is not None
+            else nullcontext()
         )
         with branch.track(embedding, resume=True), hooks:
             tokens = self.rollout.extend(first, cache, mask, width)
@@ -143,6 +157,11 @@ class PairedRollout:
         stops = set(branch.stops.tolist())
         paths = [
             Trajectory.read(ids, matches, stops)
-            for ids, matches in zip(tokens.tolist(), lags.tolist(), strict=True)
+            for ids, matches in zip(
+                tokens.tolist(), lags.tolist(), strict=True
+            )
         ]
-        return [Forecast(a, b) for a, b in zip(paths[::2], paths[1::2], strict=True)]
+        return [
+            Forecast(a, b)
+            for a, b in zip(paths[::2], paths[1::2], strict=True)
+        ]

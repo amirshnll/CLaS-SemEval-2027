@@ -43,7 +43,12 @@ class Alternatives:
         correction = gap.clamp(0, self.limit).unsqueeze(-1) * (normal / length)
         fixed = self.vectors.expand(len(states), -1, -1)
         return torch.cat(
-            (torch.zeros_like(fixed[:, :1]), fixed[:, 1:], correction[:, None]), 1
+            (
+                torch.zeros_like(fixed[:, :1]),
+                fixed[:, 1:],
+                correction[:, None],
+            ),
+            1,
         )
 
 
@@ -59,13 +64,22 @@ class Policy:
         penalty = torch.eye(inputs.size(1), device=inputs.device)
         penalty[-1, -1] = 0
         return cast(
-            Tensor, torch.linalg.solve(inputs.T @ inputs + penalty, inputs.T @ targets)
+            Tensor,
+            torch.linalg.solve(
+                inputs.T @ inputs + penalty, inputs.T @ targets
+            ),
         )
 
     @staticmethod
     def _features(z: Tensor, risk: Tensor) -> Tensor:
         return torch.cat(
-            (z, z * risk[:, None], risk[:, None], torch.ones_like(risk[:, None])), 1
+            (
+                z,
+                z * risk[:, None],
+                risk[:, None],
+                torch.ones_like(risk[:, None]),
+            ),
+            1,
         )
 
     @classmethod

@@ -30,7 +30,9 @@ class RecoveryTrial:
         reference = DiffMean.for_model(self.model)
         fixed = Option("fixed", reference.layer, reference.strength)
         continuous = (
-            self.incumbent if self.incumbent.method in {"stream", "fixed"} else fixed
+            self.incumbent
+            if self.incumbent.method in {"stream", "fixed"}
+            else fixed
         )
         sustain = 0.35 if self.model == Model.LLAMA else 0.55
         arms = {
@@ -46,12 +48,16 @@ class RecoveryTrial:
                 {
                     "stable": Arm(continuous, Recovery(sustain, stable=True)),
                     "initial": Arm(continuous, Recovery(0.0, stable=True)),
-                    "moderate": Arm(continuous, Recovery(alternate, stable=True)),
+                    "moderate": Arm(
+                        continuous, Recovery(alternate, stable=True)
+                    ),
                 }
             )
         return arms
 
-    def fallback(self, route: dict[str, object], controls: list[Review]) -> Review:
+    def fallback(
+        self, route: dict[str, object], controls: list[Review]
+    ) -> Review:
         if "feedback" in route:
             return controls[-1]
         if controls[2:] and controls[2].name == "selected":
@@ -76,13 +82,16 @@ class RecoveryTrial:
             events: list[list[int]] = []
             with Monitor(root).stage(name):
                 for start in range(0, len(prompts), tuning.batch):
-                    tokens = runtime.encode(prompts[start : start + tuning.batch])
+                    stop = start + tuning.batch
+                    tokens = runtime.encode(prompts[start:stop])
                     run = arm.recovery.generate(
                         tuning.correction, tokens, arm.option, 1024
                     )
                     answers.extend(runtime.decode(run.tokens))
                     events.extend(run.events)
-                review = Review(name, tuple(evaluator.assess(reference, answers)))
+                review = Review(
+                    name, tuple(evaluator.assess(reference, answers))
+                )
                 reviews.append(review)
                 evidence = {
                     "settings": asdict(arm),
@@ -97,7 +106,10 @@ class RecoveryTrial:
         return reviews
 
     def resolve(
-        self, route: dict[str, object], controls: list[Review], candidates: list[Review]
+        self,
+        route: dict[str, object],
+        controls: list[Review],
+        candidates: list[Review],
     ) -> dict[str, object]:
         arms = self.arms()
         labels = [r.name for r in controls]
@@ -118,20 +130,26 @@ class RecoveryTrial:
         rule.validate(controls + candidates)
         if len(controls[0].rows) < rule.minimum:
             raise ValueError("Insufficient independent recovery questions")
-        checks = {r.name: [rule.compare(c, r) for c in controls] for r in candidates}
+        checks = {
+            r.name: [rule.compare(c, r) for c in controls] for r in candidates
+        }
         lower_bounds = {
             name: min(
-                test.gain - rule.uncertainty * test.standard_error for test in tests
+                test.gain - rule.uncertainty * test.standard_error
+                for test in tests
             )
             for name, tests in checks.items()
             if not any(test.reasons for test in tests)
         }
         winner = (
-            max(lower_bounds, key=lower_bounds.__getitem__) if lower_bounds else None
+            max(lower_bounds, key=lower_bounds.__getitem__)
+            if lower_bounds
+            else None
         )
         result = route.copy()
         retained = next(
-            (r for r in candidates if r.name == winner), self.fallback(route, controls)
+            (r for r in candidates if r.name == winner),
+            self.fallback(route, controls),
         )
         result["recovery_trial"] = {
             "winner": winner,
@@ -139,7 +157,8 @@ class RecoveryTrial:
             "policy": asdict(rule),
             "arms": {label: asdict(arm) for label, arm in arms.items()},
             "comparisons": {
-                label: [asdict(c) for c in tests] for label, tests in checks.items()
+                label: [asdict(c) for c in tests]
+                for label, tests in checks.items()
             },
             "scores": [r.report() for r in candidates],
         }

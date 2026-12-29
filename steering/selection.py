@@ -64,7 +64,8 @@ class Grid:
                 for steps in (1, 3)
             )
             settings.extend(
-                Setting(i, n, scale, 4, 0.5, mix=0.5) for scale in (1.5, 2.0, 2.5, 3.0)
+                Setting(i, n, scale, 4, 0.5, mix=0.5)
+                for scale in (1.5, 2.0, 2.5, 3.0)
             )
             settings.extend(
                 Setting(i, max(self.samples), scale, 4, context)
@@ -82,7 +83,8 @@ class Grid:
         for _, group in groupby(settings, key=lambda s: s.layer):
             rows = list(group)
             for i in range(0, len(rows), count):
-                yield rows[i : i + count]
+                stop = i + count
+                yield rows[i:stop]
 
 
 @dataclass(frozen=True)
@@ -115,7 +117,11 @@ class Trial:
 
     @classmethod
     def prepare(
-        cls, runtime: Runtime, encoder: Encoder, questions: list[str], limit: int
+        cls,
+        runtime: Runtime,
+        encoder: Encoder,
+        questions: list[str],
+        limit: int,
     ) -> "Trial":
         tokens = runtime.encode(questions)
         ids = runtime.decoder.generate(tokens, limit)
@@ -128,7 +134,9 @@ class Evaluator:
     detector: Detector
     target: str
 
-    def assess(self, reference: Anchors, answers: list[str]) -> list[Assessment]:
+    def assess(
+        self, reference: Anchors, answers: list[str]
+    ) -> list[Assessment]:
         scores = reference.compare(answers, self.encoder.encode(answers))
         return [
             Assessment(self.detector.identify(a) == self.target, s)
@@ -146,12 +154,16 @@ class Search:
     def rank(self, trial: Trial, settings: Sequence[Setting]) -> list[Ranking]:
         results: list[Ranking] = []
         decoder = self.runtime.decoder
-        for group in Grid.batches(settings, len(trial.prompts.ids), self.budget):
+        for group in Grid.batches(
+            settings, len(trial.prompts.ids), self.budget
+        ):
             prefixes = [self.directions.prefix(s) for s in group]
             batch = PulseBatch.expand(trial.prompts, prefixes)
             with batch.apply(decoder.layer(group[0].layer).block):
                 ids = decoder.generate(batch.tokens, trial.limit)
-            rows = self.evaluator.assess(trial.reference, self.runtime.decode(ids))
+            rows = self.evaluator.assess(
+                trial.reference, self.runtime.decode(ids)
+            )
             results.extend(Ranking.group(group, rows))
         return results
 

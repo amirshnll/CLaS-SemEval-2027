@@ -29,7 +29,8 @@ class Identity:
 
     def __post_init__(self) -> None:
         if not all(
-            re.fullmatch("[a-z]{2}", code) for code in (self.source, self.target)
+            re.fullmatch("[a-z]{2}", code)
+            for code in (self.source, self.target)
         ):
             raise ValueError("Invalid language code")
         if not re.fullmatch("[a-f0-9]{40}", self.revision):
@@ -79,14 +80,18 @@ class PlanStore:
         if plan.prefix is not None:
             self._validate(plan.prefix)
             if plan.prefix.lead is not None:
-                raise ValueError("Use a compact plan for a template transition")
+                raise ValueError(
+                    "Use a compact plan for a template transition"
+                )
             metadata["prefix_layer"] = str(plan.prefix.layer)
             metadata["prefix_steps"] = str(plan.prefix.steps)
             metadata["prefix_context"] = str(plan.prefix.context)
             if plan.prefix.context:
                 metadata["schema"] = "2"
             tensors["prefix"] = plan.prefix.vector
-        if not math.isfinite(options.limit) or not math.isfinite(options.probe.bias):
+        if not math.isfinite(options.limit) or not math.isfinite(
+            options.probe.bias
+        ):
             raise ValueError("Invalid steering parameters")
         self._write(path, metadata, tensors)
 
@@ -130,7 +135,10 @@ class PlanStore:
         self, path: Path, metadata: dict[str, str], tensors: dict[str, Tensor]
     ) -> None:
         data = self._checked(
-            {name: value.detach().cpu().contiguous() for name, value in tensors.items()}
+            {
+                name: value.detach().cpu().contiguous()
+                for name, value in tensors.items()
+            }
         )
         with NamedTemporaryFile(dir=path.parent, delete=False) as file:
             staging = Path(file.name)
@@ -148,7 +156,9 @@ class PlanStore:
 
     def resolve(self, key: Identity, device: torch.device) -> Plan | Prefix:
         open_plan = cast(Callable[..., safe_open], safe_open)
-        with open_plan(str(self.path(key)), framework="pt", device="cpu") as file:
+        with open_plan(
+            str(self.path(key)), framework="pt", device="cpu"
+        ) as file:
             meta = file.metadata() or {}
             if meta.get("schema") not in {
                 "1",
@@ -157,10 +167,13 @@ class PlanStore:
                 "transition",
             } or json.loads(meta.get("identity", "{}")) != asdict(key):
                 raise ValueError(
-                    "Plan identity does not match model, revision, languages or precision"
+                    "Plan identity does not match model, "
+                    "revision, languages or precision"
                 )
             names = file.keys()
-            data = self._checked({name: file.get_tensor(name) for name in names})
+            data = self._checked(
+                {name: file.get_tensor(name) for name in names}
+            )
         weights = {name: value.to(device) for name, value in data.items()}
         if meta["schema"] in {"prefix", "transition"}:
             prefix = Prefix(
@@ -175,7 +188,10 @@ class PlanStore:
         probe = LanguageProbe(weights["normal"], float(meta["bias"]))
         options = Alternatives(weights["vectors"], probe, float(meta["limit"]))
         policy = Policy(
-            weights["center"], weights["scale"], weights["drift"], weights["gain"]
+            weights["center"],
+            weights["scale"],
+            weights["drift"],
+            weights["gain"],
         )
         initial = None
         if "prefix" in weights:

@@ -36,7 +36,11 @@ class SampleLog:
             stats: dict[str, float] = {"samples": len(values)}
             if values:
                 stats.update(
-                    {"min": min(values), "max": max(values), "mean": fmean(values)}
+                    {
+                        "min": min(values),
+                        "max": max(values),
+                        "mean": fmean(values),
+                    }
                 )
                 if name.endswith(".power_w"):
                     energy = coverage = 0.0
@@ -49,8 +53,12 @@ class SampleLog:
         return result
 
     def export(self, folder: Path) -> None:
-        with (folder / "samples.csv").open("w", newline="", encoding="utf-8") as file:
-            writer = csv.DictWriter(file, fieldnames=["elapsed_s", *sorted(self.names)])
+        with (folder / "samples.csv").open(
+            "w", newline="", encoding="utf-8"
+        ) as file:
+            writer = csv.DictWriter(
+                file, fieldnames=["elapsed_s", *sorted(self.names)]
+            )
             writer.writeheader()
             for elapsed, row in self.rows:
                 writer.writerow({"elapsed_s": elapsed, **row})
@@ -76,23 +84,32 @@ class Chart:
                 command = "M"
                 continue
             path.append(
-                f"{command}{t / self.duration * 465:.2f} {100 - 90 * v / scale:.2f}"
+                f"{command}{t / self.duration * 465:.2f} "
+                f"{100 - 90 * v / scale:.2f}"
             )
             command = "L"
         label = f"max {peak:.3g}" if peak is not None else "unavailable"
         return (
-            f'<g transform="translate({x} {y})"><text font-weight="bold">{escape(name)}</text>'
+            f'<g transform="translate({x} {y})">'
+            f'<text font-weight="bold">{escape(name)}</text>'
             f'<text x="465" text-anchor="end">{label}</text>'
             '<path d="M0 10V100H465" stroke="#b3bfca" fill="none"/>'
-            f'<path d="{" ".join(path)}" fill="none" stroke="{color}" stroke-width="2"/>'
-            f'<text y="120">0 s</text><text x="465" y="120" text-anchor="end">{self.duration:.2f} s</text></g>'
+            f'<path d="{" ".join(path)}" fill="none" '
+            f'stroke="{color}" stroke-width="2"/>'
+            '<text y="120">0 s</text>'
+            '<text x="465" y="120" text-anchor="end">'
+            f"{self.duration:.2f} s</text></g>"
         )
 
     def write(self, path: Path, names: list[str]) -> None:
         panels = "".join(self.panel(i, name) for i, name in enumerate(names))
         height = 162 * ((len(names) + 1) // 2) + 40
         path.write_text(
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="1030" height="{height}" font-family="monospace" font-size="13" fill="#16293a"><rect width="100%" height="100%" fill="white"/>{panels}</svg>',
+            '<svg xmlns="http://www.w3.org/2000/svg" width="1030" '
+            f'height="{height}" font-family="monospace" '
+            'font-size="13" fill="#16293a">'
+            '<rect width="100%" height="100%" fill="white"/>'
+            f"{panels}</svg>",
             encoding="utf-8",
         )
 
@@ -116,7 +133,11 @@ class Monitor:
             raise ValueError("Invalid stage name")
         folder = self.folder / name
         folder.mkdir(parents=True, exist_ok=False)
-        sensors = self.sensors if self.sensors is not None else (Host(folder), Nvidia())
+        sensors = (
+            self.sensors
+            if self.sensors is not None
+            else (Host(folder), Nvidia())
+        )
         log = SampleLog()
         errors: Counter[str] = Counter()
         stop = Event()
@@ -129,7 +150,12 @@ class Monitor:
             for sensor in sensors:
                 try:
                     row.update(sensor.read())
-                except (OSError, ValueError, psutil.Error, subprocess.SubprocessError):
+                except (
+                    OSError,
+                    ValueError,
+                    psutil.Error,
+                    subprocess.SubprocessError,
+                ):
                     errors[type(sensor).__name__] += 1
             log.append(now, row)
 

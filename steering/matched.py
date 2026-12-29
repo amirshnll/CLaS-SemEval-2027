@@ -80,7 +80,9 @@ class Matched:
         counts = torch.zeros((resamples, n), dtype=torch.float64)
         counts.scatter_add_(1, draws, torch.ones_like(counts))
         deltas = (
-            (self.second.rescore(counts) - self.first.rescore(counts)).sort().values
+            (self.second.rescore(counts) - self.first.rescore(counts))
+            .sort()
+            .values
         )
         k = resamples // 40
         return Estimate(
@@ -92,7 +94,8 @@ class Matched:
     @classmethod
     def read(cls, first: Path, second: Path, target: str) -> "Matched":
         records = [
-            json.loads(path.read_text(encoding="utf-8")) for path in (first, second)
+            json.loads(path.read_text(encoding="utf-8"))
+            for path in (first, second)
         ]
         for field in ("model", "judge", "revision", "precision"):
             if records[0][field] != records[1][field]:
@@ -108,7 +111,9 @@ class Matched:
                 or len(prompts) != len(a["ballots"])
                 or len(prompts) != len(b["ballots"])
             ):
-                raise ValueError(f"Different or incomplete questions for {key}")
+                raise ValueError(
+                    f"Different or incomplete questions for {key}"
+                )
             old[key] = [Ballot(**row) for row in a["ballots"]]
             new[key] = [Ballot(**row) for row in b["ballots"]]
         return cls(Group(old), Group(new))
@@ -148,7 +153,8 @@ def main() -> None:
             comparisons[method] = result
             print(method, result["change"], flush=True)
         (args.out / "comparisons.json").write_text(
-            json.dumps(comparisons, indent=2, allow_nan=False), encoding="utf-8"
+            json.dumps(comparisons, indent=2, allow_nan=False),
+            encoding="utf-8",
         )
 
 

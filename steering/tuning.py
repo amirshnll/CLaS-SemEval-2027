@@ -15,7 +15,14 @@ from steering.outcomes import Vocabulary
 from steering.pooling import ResidualPool
 from steering.prefix import Prefix
 from steering.ranking import Ranking
-from steering.selection import Development, Directions, Evaluator, Grid, Search, Trial
+from steering.selection import (
+    Development,
+    Directions,
+    Evaluator,
+    Grid,
+    Search,
+    Trial,
+)
 from steering.store import Identity
 
 
@@ -33,9 +40,11 @@ class Windows:
         return (16, self.count) if self.count > 16 else (self.count,)
 
     def take(self, rows: list[str]) -> list[str]:
-        if len(rows) < self.offset + self.count:
+        start = self.offset
+        stop = start + self.count
+        if len(rows) < stop:
             raise ValueError("Not enough training rows")
-        return rows[self.offset : self.offset + self.count]
+        return rows[start:stop]
 
 
 @dataclass(frozen=True)
@@ -44,7 +53,9 @@ class Trials:
     confirm: Trial
 
     @classmethod
-    def load(cls, runtime: Runtime, encoder: Encoder, data: Development) -> "Trials":
+    def load(
+        cls, runtime: Runtime, encoder: Encoder, data: Development
+    ) -> "Trials":
         return cls(
             Trial.prepare(runtime, encoder, data.screen[:4], 26),
             Trial.prepare(runtime, encoder, data.confirm, 64),
@@ -67,7 +78,10 @@ class Tuning:
         initial = {r.setting: r.score for r in screen}
         return max(
             confirm,
-            key=lambda r: (0.8 * r.score + 0.2 * initial[r.setting], -r.setting.cost),
+            key=lambda r: (
+                0.8 * r.score + 0.2 * initial[r.setting],
+                -r.setting.cost,
+            ),
         )
 
     @staticmethod
@@ -119,9 +133,13 @@ class Tuning:
         experiment = self.experiment
         runtime = experiment.runtime
         left, right = (runtime.encode(t[:16]) for t in texts)
-        layers = list(dict.fromkeys([initial.layer, runtime.decoder.depth * 5 // 8]))
+        layers = list(
+            dict.fromkeys([initial.layer, runtime.decoder.depth * 5 // 8])
+        )
         with experiment.stage(key, "discovery"):
-            result = Discovery(runtime.decoder, words).find(left, right, layers, paired)
+            result = Discovery(runtime.decoder, words).find(
+                left, right, layers, paired
+            )
             experiment.report(
                 key,
                 "evidence",
@@ -218,10 +236,18 @@ class Tuning:
             experiment.report(
                 key,
                 "confirm",
-                {"selected": best.report(), "finalists": [r.report() for r in refined]},
+                {
+                    "selected": best.report(),
+                    "finalists": [r.report() for r in refined],
+                },
             )
             print(
-                key.pair, best.setting, "development", best.rate, best.score, flush=True
+                key.pair,
+                best.setting,
+                "development",
+                best.rate,
+                best.score,
+                flush=True,
             )
         plan = self.calibrate(
             key,

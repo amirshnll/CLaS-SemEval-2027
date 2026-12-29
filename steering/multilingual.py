@@ -88,18 +88,23 @@ class Sweep:
         for _, group in groupby(sorted(items, key=layer), key=layer):
             rows = list(group)
             for i in range(0, len(rows), width):
-                yield rows[i : i + width]
+                stop = i + width
+                yield rows[i:stop]
 
     @staticmethod
     def split(
-        candidates: Sequence[Candidate], labels: list[str], fidelity: list[Fidelity]
+        candidates: Sequence[Candidate],
+        labels: list[str],
+        fidelity: list[Fidelity],
     ) -> dict[str, list[Ranking]]:
         width = len(candidates)
         if not width or not labels or len(labels) % width:
             raise ValueError("Incomplete multilingual batch")
         assessed = [
             Assessment(label == candidates[i % width].target, score)
-            for i, (label, score) in enumerate(zip(labels, fidelity, strict=True))
+            for i, (label, score) in enumerate(
+                zip(labels, fidelity, strict=True)
+            )
         ]
         results: dict[str, list[Ranking]] = {}
         for candidate, ranking in zip(
@@ -115,7 +120,8 @@ class Sweep:
     ) -> list[str]:
         decoder = self.runtime.decoder
         choices = [
-            self.centers.direction(source, c.target).prefix(c.setting) for c in group
+            self.centers.direction(source, c.target).prefix(c.setting)
+            for c in group
         ]
         batch = PulseBatch.expand(tokens, choices)
         with batch.apply(decoder.layer(choices[0].layer).block):
@@ -128,7 +134,9 @@ class Sweep:
         results: dict[str, list[Ranking]] = {}
         for group in self.batches(items, len(trial.prompts.ids), self.budget):
             texts = self.answers(source, trial.prompts, group, trial.limit)
-            fidelity = trial.reference.compare(texts, self.encoder.encode(texts))
+            fidelity = trial.reference.compare(
+                texts, self.encoder.encode(texts)
+            )
             labels = [self.detector.identify(t) for t in texts]
             for code, rows in self.split(group, labels, fidelity).items():
                 results.setdefault(code, []).extend(rows)

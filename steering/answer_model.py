@@ -35,7 +35,10 @@ class AnswerSample:
 
     @property
     def targets(self) -> tuple[float, float, float, float]:
-        assert self.ballot.relevance is not None and self.ballot.fluency is not None
+        assert (
+            self.ballot.relevance is not None
+            and self.ballot.fluency is not None
+        )
         return (
             self.ballot.relevance / 2,
             self.ballot.fluency / 2,
@@ -45,15 +48,24 @@ class AnswerSample:
 
     @staticmethod
     def read(
-        model: Model, precision: Precision, scores: Path, answers: Path, indices: range
+        model: Model,
+        precision: Precision,
+        scores: Path,
+        answers: Path,
+        indices: range,
     ) -> list["AnswerSample"]:
         ledger = json.loads(scores.read_text(encoding="utf-8"))
         if ledger["model"] != model.value or ledger["precision"] != precision:
             raise ValueError("Wrong grading ledger")
         records = []
         for key, grade in ledger["pairs"].items():
-            document = json.loads((answers / f"{key}.json").read_text(encoding="utf-8"))
-            source, target = document["source_language"], document["target_language"]
+            document = json.loads(
+                (answers / f"{key}.json").read_text(encoding="utf-8")
+            )
+            source, target = (
+                document["source_language"],
+                document["target_language"],
+            )
             if (
                 key != f"{source}_to_{target}"
                 or document["model"] != model.value
@@ -63,7 +75,10 @@ class AnswerSample:
             for i, (row, ballot) in enumerate(
                 zip(document["results"], grade["ballots"], strict=True)
             ):
-                if row["question_idx"] != i or row["input"] != row["original_prompt"]:
+                if (
+                    row["question_idx"] != i
+                    or row["input"] != row["original_prompt"]
+                ):
                     raise ValueError("Question alignment changed")
                 if (
                     i in indices
@@ -90,7 +105,8 @@ class Expectation:
     @property
     def quality(self) -> float:
         return 3.0 / sum(
-            1.0 / max(v, 1e-6) for v in (self.relevance, self.fluency, self.language)
+            1.0 / max(v, 1e-6)
+            for v in (self.relevance, self.fluency, self.language)
         )
 
 
@@ -119,7 +135,10 @@ class AnswerModel:
 
     @staticmethod
     def design(
-        pairs: tuple[Pair, ...], prompts: list[Prompt], vectors: Tensor, center: Tensor
+        pairs: tuple[Pair, ...],
+        prompts: list[Prompt],
+        vectors: Tensor,
+        center: Tensor,
     ) -> Tensor:
         if (
             vectors.shape != (len(prompts), center.numel())
@@ -149,7 +168,9 @@ class AnswerModel:
         pairs = tuple(sorted({q.pair for q in prompts}))
         texts = list(dict.fromkeys(q.text for q in prompts))
         index = {t: i for i, t in enumerate(texts)}
-        vectors = encoder.encode(texts)[[index[q.text] for q in prompts]].float()
+        vectors = encoder.encode(texts)[
+            [index[q.text] for q in prompts]
+        ].float()
         center = vectors.mean(0)
         x = cls.design(pairs, prompts, vectors, center)
         y = x.new_tensor([s.targets for s in samples])
@@ -167,8 +188,12 @@ class AnswerModel:
             weights,
         )
 
-    def predict(self, prompts: list[Prompt], vectors: Tensor) -> list[Expectation]:
-        if any(Observation.fingerprint(q.text) in self.excluded for q in prompts):
+    def predict(
+        self, prompts: list[Prompt], vectors: Tensor
+    ) -> list[Expectation]:
+        if any(
+            Observation.fingerprint(q.text) in self.excluded for q in prompts
+        ):
             raise ValueError("Training and evaluation overlap")
         x = self.design(self.pairs, prompts, vectors, self.center)
         return [
@@ -197,7 +222,11 @@ class AnswerModel:
 
     @classmethod
     def load(
-        cls, path: Path, model: Model, precision: Precision, device: torch.device
+        cls,
+        path: Path,
+        model: Model,
+        precision: Precision,
+        device: torch.device,
     ) -> "AnswerModel":
         reader = cast(Callable[..., safe_open], safe_open)
         with reader(str(path), framework="pt", device="cpu") as f:
@@ -207,8 +236,15 @@ class AnswerModel:
                 meta.get("revision"),
                 meta.get("precision"),
                 meta.get("encoder"),
-            ) != (model.value, model.revision, precision.value, Encoder.revision):
-                raise ValueError("Predictor belongs to another model or precision")
+            ) != (
+                model.value,
+                model.revision,
+                precision.value,
+                Encoder.revision,
+            ):
+                raise ValueError(
+                    "Predictor belongs to another model or precision"
+                )
             pairs = tuple((s, t) for s, t in json.loads(meta["pairs"]))
             return cls(
                 model,

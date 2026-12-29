@@ -14,14 +14,20 @@ class PairedProbe(ImpactProbe):
     def __init__(self, mask: Tensor) -> None:
         super().__init__(mask)
         if len(mask) % 2 or not torch.equal(mask[::2], mask[1::2]):
-            raise ValueError("Expected identical question masks in adjacent rows")
+            raise ValueError(
+                "Expected identical question masks in adjacent rows"
+            )
 
     def choose(self, first: Tensor, values: Tensor) -> Tensor:
         if not torch.equal(first[::2], first[1::2]) or not torch.allclose(
             values[::2], values[1::2], atol=1e-5
         ):
-            raise ValueError("Intervention and control must share a decision state")
-        return torch.arange(len(values), device=values.device).remainder(2).bool()
+            raise ValueError(
+                "Intervention and control must share a decision state"
+            )
+        return (
+            torch.arange(len(values), device=values.device).remainder(2).bool()
+        )
 
 
 @dataclass(frozen=True)
@@ -61,15 +67,18 @@ class PairedBatch:
         ):
             raise ValueError("Inconsistent sequence lengths or decision times")
         limits = tokens.new_tensor([t or tokens.size(1) for t in steps])
-        prefix = torch.arange(tokens.size(1), device=tokens.device) < limits[:, None]
+        prefix = (
+            torch.arange(tokens.size(1), device=tokens.device)
+            < limits[:, None]
+        )
         if (prefix & tokens[::2].ne(tokens[1::2])).any():
             raise ValueError("The pair diverged before intervention")
 
     @torch.inference_mode()
     def generate(self, questions: list[str]) -> list[Pair]:
-        if not questions or len({Observation.fingerprint(q) for q in questions}) != len(
-            questions
-        ):
+        if not questions or len(
+            {Observation.fingerprint(q) for q in questions}
+        ) != len(questions):
             raise ValueError("Expected distinct paired questions")
         runtime = self.correction.runtime
         batch = self.duplicate(runtime.encode(questions))

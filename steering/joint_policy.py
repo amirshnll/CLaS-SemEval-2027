@@ -20,7 +20,12 @@ class Outcome:
     def __post_init__(self) -> None:
         if not -1 <= self.meaning <= 1 or not all(
             0 <= v <= 1
-            for v in (self.relevance, self.fluency, self.compliance, self.repetition)
+            for v in (
+                self.relevance,
+                self.fluency,
+                self.compliance,
+                self.repetition,
+            )
         ):
             raise ValueError("Invalid joint outcome")
 
@@ -56,13 +61,18 @@ class FluencyPolicy:
     repetition: float = 0.2
 
     def __post_init__(self) -> None:
-        if any(type(w) not in (int, float) or not 0 <= w <= 1 for w in astuple(self)):
+        if any(
+            type(w) not in (int, float) or not 0 <= w <= 1
+            for w in astuple(self)
+        ):
             raise ValueError("Prediction weights must be in the range 0 to 1")
 
     def calibrate(self, prior: Tensor, estimates: Tensor) -> Tensor:
         return torch.lerp(prior, estimates, prior.new_tensor(astuple(self)))
 
-    def best(self, raw: tuple[Outcome, ...], scores: tuple[Outcome, ...]) -> int:
+    def best(
+        self, raw: tuple[Outcome, ...], scores: tuple[Outcome, ...]
+    ) -> int:
         baseline = scores[0]
         safe = [
             i
@@ -99,7 +109,9 @@ class PromptStudy:
             len(set(self.options)) != len(self.options)
             or len({o.layer for o in self.options}) < 2
             or len({o.strength for o in self.options}) < 2
-            or any(o.method != "stream" or o.final != 1.0 for o in self.options)
+            or any(
+                o.method != "stream" or o.final != 1.0 for o in self.options
+            )
             or len(self.trials) < 28
             or len({r.question for r in self.trials}) != len(self.trials)
             or any(
@@ -112,11 +124,15 @@ class PromptStudy:
                 for r in self.trials
             )
         ):
-            raise ValueError("Expected matched steering trials for distinct questions")
+            raise ValueError(
+                "Expected matched steering trials for distinct questions"
+            )
 
     def fit(self, device: torch.device) -> "JointPolicy":
         x = torch.tensor(
-            [r.features for r in self.trials], dtype=torch.float32, device=device
+            [r.features for r in self.trials],
+            dtype=torch.float32,
+            device=device,
         )
         y = torch.tensor(
             [[astuple(o) for o in r.outcomes] for r in self.trials],
@@ -148,13 +164,17 @@ class JointPolicy:
             or not torch.isfinite(queries).all()
             or not queries.any(dim=1).all()
         ):
-            raise ValueError("Expected a finite question embedding for each prompt")
+            raise ValueError(
+                "Expected a finite question embedding for each prompt"
+            )
         features = normalize(queries.float() - self.center, dim=1)
         estimates = self.base + (features @ self.weights).view(
             len(queries), *self.base.shape
         )
         estimates = estimates.clamp(-1, 1)
-        estimates[:, :, [0, 1, 3, 4]] = estimates[:, :, [0, 1, 3, 4]].clamp_min(0)
+        estimates[:, :, [0, 1, 3, 4]] = estimates[
+            :, :, [0, 1, 3, 4]
+        ].clamp_min(0)
         decisions: list[Choice] = []
         if fluency is not None:
             calibrated = fluency.calibrate(self.base, estimates)
@@ -169,5 +189,7 @@ class JointPolicy:
             return decisions
         for row in estimates.tolist():
             scores = tuple(Outcome(*v) for v in row)
-            decisions.append(Choice(self.options[Outcome.best(scores)], scores))
+            decisions.append(
+                Choice(self.options[Outcome.best(scores)], scores)
+            )
         return decisions

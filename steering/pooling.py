@@ -41,7 +41,11 @@ class ResidualPool:
 
     @classmethod
     def collect(
-        cls, decoder: Decoder, tokens: Tokens, layers: list[int], last: bool = False
+        cls,
+        decoder: Decoder,
+        tokens: Tokens,
+        layers: list[int],
+        last: bool = False,
     ) -> dict[int, Tensor]:
         pools = {
             index: cls.last(tokens.mask) if last else cls(tokens.mask)

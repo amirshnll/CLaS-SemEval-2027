@@ -76,13 +76,17 @@ class Study:
         if [r.name for r in reviews[:-1]] != list(controls) or reviews[
             -1
         ].name in controls:
-            raise ValueError("Missing or mislabeled comparison for the selected route")
+            raise ValueError(
+                "Missing or mislabeled comparison for the selected route"
+            )
         policy = reviews[-1]
         checks = [Reselection().decide([r, policy]) for r in reviews[:-1]]
         accepted = all(c.winner == policy.name for c in checks)
         route: dict[str, object] = {
             "option": asdict(selected or current),
-            "controls": {label: asdict(option) for label, option in controls.items()},
+            "controls": {
+                label: asdict(option) for label, option in controls.items()
+            },
             "comparisons": [asdict(c) for c in checks],
             "validation": [r.report() for r in reviews],
         }
@@ -94,12 +98,17 @@ class Study:
     @staticmethod
     def save(path: Path, data: object) -> None:
         path.write_text(
-            json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8"
+            json.dumps(data, ensure_ascii=False, allow_nan=False),
+            encoding="utf-8",
         )
 
     @torch.inference_mode()
     def intervene(
-        self, prompts: list[str], anchors: Anchors, step: int | None, root: Path
+        self,
+        prompts: list[str],
+        anchors: Anchors,
+        step: int | None,
+        root: Path,
     ) -> ComparisonSet:
         runtime = self.branches.runtime
         factors = [1.0, 0.5, 1.5] if step is not None else [0.0, 1.0, 0.0, 1.0]
@@ -111,7 +120,8 @@ class Study:
         name = "phases" if step is None else f"pulse_{step}"
         with Monitor(root).stage(name):
             for start in range(0, len(prompts), self.batch):
-                group = prompts[start : start + self.batch]
+                stop = start + self.batch
+                group = prompts[start:stop]
                 expanded = [q for q in group for _ in factors]
                 policy = (
                     Phases()
@@ -119,7 +129,9 @@ class Study:
                     else Pulse(
                         step,
                         Feedback.duration,
-                        torch.tensor(factors, device=runtime.device).repeat(len(group)),
+                        torch.tensor(factors, device=runtime.device).repeat(
+                            len(group)
+                        ),
                     )
                 )
                 run = self.branches.generate(expanded, policy, 256)
@@ -166,9 +178,14 @@ class Study:
             if step is None:
                 effects = values.view(-1, 4, 3)
                 interaction = (
-                    effects[:, 3] - effects[:, 2] - effects[:, 1] + effects[:, 0]
+                    effects[:, 3]
+                    - effects[:, 2]
+                    - effects[:, 1]
+                    + effects[:, 0]
                 )
-                self.save(root / name / "interaction.json", interaction.tolist())
+                self.save(
+                    root / name / "interaction.json", interaction.tolist()
+                )
                 return ComparisonSet(torch.empty(0, 5), torch.empty(0, 2, 3))
             return ComparisonSet.matched(torch.cat(features), values, eligible)
 
@@ -195,15 +212,16 @@ class Study:
             for label, option in options.items():
                 texts = tuning.answers(prompts, 1024, option)
                 reviews.append(
-                    Review(label, tuple(self.evaluator.assess(reference, texts)))
+                    Review(
+                        label, tuple(self.evaluator.assess(reference, texts))
+                    )
                 )
                 self.save(root / "validation" / (label + ".json"), texts)
             if policy is None:
                 return reviews
             for start in range(0, len(prompts), tuning.batch):
-                run = self.branches.generate(
-                    prompts[start : start + tuning.batch], policy, 1024
-                )
+                stop = start + tuning.batch
+                run = self.branches.generate(prompts[start:stop], policy, 1024)
                 answers.extend(self.branches.runtime.decode(run.tokens))
                 readings.extend(run.readings())
             self.save(
@@ -211,7 +229,10 @@ class Study:
                 {"answers": answers, "readings": readings},
             )
             reviews.append(
-                Review("feedback", tuple(self.evaluator.assess(reference, answers)))
+                Review(
+                    "feedback",
+                    tuple(self.evaluator.assess(reference, answers)),
+                )
             )
         return reviews
 
@@ -231,7 +252,8 @@ class Study:
                 tuning.answers(data.screen, 256, None)
             )
         samples = [
-            self.intervene(data.screen, anchors, s, root) for s in Feedback.steps
+            self.intervene(data.screen, anchors, s, root)
+            for s in Feedback.steps
         ]
         self.intervene(data.screen, anchors, None, root)
         states = torch.cat([s.states for s in samples])
@@ -249,12 +271,18 @@ class Study:
         policy = None
         if count >= EffectModel.minimum_questions:
             with Monitor(root).stage("fit"):
-                learned = EffectModel.fit(ComparisonSet(states, effects, questions))
+                learned = EffectModel.fit(
+                    ComparisonSet(states, effects, questions)
+                )
                 self.save(root / "parameters.json", learned.export())
                 policy = Feedback(
-                    EffectModel.read(learned.export(), self.branches.runtime.device)
+                    EffectModel.read(
+                        learned.export(), self.branches.runtime.device
+                    )
                 )
-        reviews = self.validate(tuning, option, policy, data.confirm, root, selected)
+        reviews = self.validate(
+            tuning, option, policy, data.confirm, root, selected
+        )
         route: dict[str, object]
         if policy is None:
             route = {
@@ -272,11 +300,17 @@ class Study:
             )
             with Monitor(root).stage("recovery_setup"):
                 raw = json.loads(
-                    (root / "validation" / "anchors.json").read_text(encoding="utf-8")
+                    (root / "validation" / "anchors.json").read_text(
+                        encoding="utf-8"
+                    )
                 )
                 reference = self.evaluator.encoder.anchor(raw)
             candidates = trial.evaluate(
-                tuning, self.evaluator, reference, data.confirm, root / "recovery"
+                tuning,
+                self.evaluator,
+                reference,
+                data.confirm,
+                root / "recovery",
             )
             route = trial.resolve(route, reviews, candidates)
         self.save(root / "decision.json", route)
@@ -308,17 +342,25 @@ def main() -> None:
     source: str = args.source
     target: str = args.target
     key = model.identity(source, target, args.precision)
-    old = RouteBook.read(args.routes, model, args.precision, [(source, target)])
+    old = RouteBook.read(
+        args.routes, model, args.precision, [(source, target)]
+    )
     selected = None
     routes: dict[str, dict[str, object]] = {}
     if args.selected is not None:
         chosen = RouteBook.read(
-            args.selected, model, args.precision, [(source, target)], "predictive"
+            args.selected,
+            model,
+            args.precision,
+            [(source, target)],
+            "predictive",
         )
         if chosen.feedback or chosen.recovery:
             raise ValueError("Choose a route before fitting feedback")
         selected = chosen.get(source, target)
-        routes = json.loads(args.selected.read_text(encoding="utf-8"))["routes"]
+        routes = json.loads(args.selected.read_text(encoding="utf-8"))[
+            "routes"
+        ]
     data = Development(
         Corpus(args.screen).lines(source), Corpus(args.confirm).lines(source)
     )
@@ -330,7 +372,9 @@ def main() -> None:
     device = torch.device("cuda", args.device)
     with Monitor(root).stage("setup"):
         profiles = Profiles.load(args.profiles, model, args.precision, device)
-        runtime = Runtime.load(model.value, model.revision, args.precision, device)
+        runtime = Runtime.load(
+            model.value, model.revision, args.precision, device
+        )
         encoder = Encoder.load(device)
         detector = Detector.load()
         plan = PlanStore(args.plans).resolve(key, device)
@@ -339,15 +383,25 @@ def main() -> None:
         branches = Branches(
             runtime, profiles, source, target, DiffMean.for_model(model)
         )
-        study = Study(branches, Evaluator(encoder, detector, target), args.batch)
+        study = Study(
+            branches, Evaluator(encoder, detector, target), args.batch
+        )
         study.save(
             root / "run.json",
             json.loads(
-                json.dumps(vars(args) | {"revision": model.revision}, default=str)
+                json.dumps(
+                    vars(args) | {"revision": model.revision}, default=str
+                )
             ),
         )
     study.run(
-        tuning, model, old.get(source, target), data, root, selected, args.recovery
+        tuning,
+        model,
+        old.get(source, target),
+        data,
+        root,
+        selected,
+        args.recovery,
     )
     decision = json.loads((root / "decision.json").read_text(encoding="utf-8"))
     if key.pair in routes:

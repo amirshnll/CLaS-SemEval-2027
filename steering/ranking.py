@@ -20,7 +20,9 @@ class Setting:
             self.layer < 0
             or not 0 <= self.mix <= 1
             or min(self.samples, self.steps) < 1
-            or not (0 < self.scale and 0 <= self.context and isfinite(self.cost))
+            or not (
+                0 < self.scale and 0 <= self.context and isfinite(self.cost)
+            )
         ):
             raise ValueError("Invalid steering parameters")
 

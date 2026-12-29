@@ -22,7 +22,8 @@ class Precision(StrEnum):
     def check(self, major: int) -> torch.dtype:
         if self == Precision.BF16 and major < 8:
             raise ValueError(
-                "BF16 requires compute capability 8.0 or newer. Use fp16 only for development."
+                "BF16 requires compute capability 8.0 "
+                "or newer. Use fp16 only for development."
             )
         return torch.float16 if self == Precision.FP16 else torch.bfloat16
 
@@ -48,7 +49,9 @@ class Tokens:
             spans.append((start, start + len(question)))
         bounds = torch.tensor(spans, device=offsets.device)
         left, right = offsets.unbind(-1)
-        return (right > left) & (left >= bounds[:, :1]) & (right <= bounds[:, 1:])
+        return (
+            (right > left) & (left >= bounds[:, :1]) & (right <= bounds[:, 1:])
+        )
 
     def append(self, extra: Tensor) -> "Tokens":
         return Tokens(
@@ -98,7 +101,8 @@ class Decoder:
             no_repeat_ngram_size=0,
             return_dict_in_generate=False,
         )
-        return result[:, batch.ids.size(1) :]
+        prompt_length = batch.ids.size(1)
+        return result[:, prompt_length:]
 
 
 @dataclass(frozen=True)
@@ -109,13 +113,20 @@ class Runtime:
 
     @classmethod
     def load(
-        cls, model_id: str, revision: str, precision: Precision, device: torch.device
+        cls,
+        model_id: str,
+        revision: str,
+        precision: Precision,
+        device: torch.device,
     ) -> "Runtime":
         dtype = precision.check(torch.cuda.get_device_capability(device)[0])
         load_tokenizer = cast(
-            Callable[..., PreTrainedTokenizerBase], AutoTokenizer.from_pretrained
+            Callable[..., PreTrainedTokenizerBase],
+            AutoTokenizer.from_pretrained,
         )
-        tokenizer = load_tokenizer(model_id, revision=revision, padding_side="left")
+        tokenizer = load_tokenizer(
+            model_id, revision=revision, padding_side="left"
+        )
         if tokenizer.pad_token_id is None:
             tokenizer.pad_token = tokenizer.eos_token
         model = AutoModelForCausalLM.from_pretrained(
@@ -125,7 +136,9 @@ class Runtime:
             device_map={"": str(device)},
             attn_implementation="sdpa",
         )
-        return cls(Decoder(model, int(tokenizer.pad_token_id)), tokenizer, device)
+        return cls(
+            Decoder(model, int(tokenizer.pad_token_id)), tokenizer, device
+        )
 
     def encode(self, texts: list[str], chat: bool = True) -> Tokens:
         questions = texts

@@ -40,26 +40,36 @@ class Expansion:
             or not any(set(group) <= known for group in groups)
         ):
             raise ValueError(
-                "Supply both main tracks and a complete third track destination"
+                "Supply both main tracks and a "
+                "complete third track destination"
             )
-        return [pair for group in groups for pair in group if pair not in known]
+        return [
+            pair for group in groups for pair in group if pair not in known
+        ]
 
     @classmethod
     def extend(cls, model: AnswerModel) -> AnswerModel:
         unseen = cls.missing(model.pairs)
         if not unseen:
             return model
+        feature_count = model.center.numel()
         coefficients = dict(
-            zip(model.pairs, model.weights[model.center.numel() :], strict=True)
+            zip(model.pairs, model.weights[feature_count:], strict=True)
         )
         pivot = next(
-            t for t in T3_TARGETS if set(Track("t3", t).pairs()) <= coefficients.keys()
+            t
+            for t in T3_TARGETS
+            if set(Track("t3", t).pairs()) <= coefficients.keys()
         )
         additions = []
         for source, target in unseen:
             shared = [code for code in HIGH if code not in {pivot, target}]
-            destination = torch.stack([coefficients[s, target] for s in shared]).mean(0)
-            reference = torch.stack([coefficients[s, pivot] for s in shared]).mean(0)
+            destination = torch.stack(
+                [coefficients[s, target] for s in shared]
+            ).mean(0)
+            reference = torch.stack(
+                [coefficients[s, pivot] for s in shared]
+            ).mean(0)
             offset = coefficients[source, pivot] - reference
             additions.append(destination + 0.5 * offset)
         return replace(
@@ -76,7 +86,9 @@ class Expansion:
         probes = self.folder / "probes"
         with monitor.stage("setup"):
             encoder = Encoder.load(self.device)
-            base = Portfolio.load(self.model, self.precision, routes, probes, encoder)
+            base = Portfolio.load(
+                self.model, self.precision, routes, probes, encoder
+            )
             predictor = AnswerModel.load(
                 self.folder / "answer.safetensors",
                 self.model,
@@ -96,7 +108,10 @@ class Expansion:
                 self.device,
             )
             runtime = Runtime.load(
-                self.model.value, self.model.revision, self.precision, self.device
+                self.model.value,
+                self.model.revision,
+                self.precision,
+                self.device,
             )
             layer = base.options[0].layer
             plans = {
@@ -114,9 +129,12 @@ class Expansion:
                 )
                 for s, t in extra
             }
-            router = Router(self.model, runtime, encoder, Detector.load(), plans, 48)
+            router = Router(
+                self.model, runtime, encoder, Detector.load(), plans, 48
+            )
             samples = {
-                s: Corpus(probes).lines(s) for s in dict.fromkeys(s for s, _ in extra)
+                s: Corpus(probes).lines(s)
+                for s in dict.fromkeys(s for s, _ in extra)
             }
         with monitor.stage("calibration"):
             trials = router.evaluate(
@@ -146,7 +164,9 @@ def main() -> None:
         "--model", type=Model, choices=[Model.LLAMA, Model.AYA], required=True
     )
     parser.add_argument("--precision", type=Precision, default=Precision.BF16)
-    parser.add_argument("--device", type=torch.device, default=torch.device("cuda"))
+    parser.add_argument(
+        "--device", type=torch.device, default=torch.device("cuda")
+    )
     Expansion(**vars(parser.parse_args())).run()
 
 

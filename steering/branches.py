@@ -92,10 +92,11 @@ class Branches:
         lengths = cls.lengths(tokens, stops)
         active = []
         for i in range(0, len(tokens), width):
-            prefix = tokens[i : i + width, :step]
+            stop = i + width
+            prefix = tokens[i:stop, :step]
             if not torch.equal(prefix, prefix[:1].expand_as(prefix)):
                 raise ValueError("Generated prefixes do not match")
-            if step < tokens.size(1) and min(lengths[i : i + width]) >= step:
+            if step < tokens.size(1) and min(lengths[i:stop]) >= step:
                 active.append(i // width)
         return active
 
@@ -144,14 +145,18 @@ class Branches:
         config = decoder.model.generation_config
         eos = config.eos_token_id if config is not None else None
         stops = (
-            set(eos if isinstance(eos, list) else [eos]) if eos is not None else set()
+            set(eos if isinstance(eos, list) else [eos])
+            if eos is not None
+            else set()
         )
         layer = self.reference.layer
         later = min(layer + 3, decoder.depth - 1)
         if later <= layer:
             raise ValueError("Reserve a downstream layer for readout")
         strength = torch.full(
-            (len(prompts),), self.reference.strength, device=self.runtime.device
+            (len(prompts),),
+            self.reference.strength,
+            device=self.runtime.device,
         )
         intervention = Intervention(
             self.space(layer), self.space(later), strength, schedule

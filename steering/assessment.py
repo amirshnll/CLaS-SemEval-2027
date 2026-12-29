@@ -81,11 +81,16 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     with Monitor(args.out).stage("assessment"):
-        source = json.loads((args.baseline / "input.json").read_text(encoding="utf-8"))
+        source = json.loads(
+            (args.baseline / "input.json").read_text(encoding="utf-8")
+        )
         proposed = json.loads(
             (args.candidate / "input.json").read_text(encoding="utf-8")
         )
-        if any(source[k] != proposed[k] for k in ("judge", "revision", "precision")):
+        if any(
+            source[k] != proposed[k]
+            for k in ("judge", "revision", "precision")
+        ):
             raise ValueError("Incompatible judge configurations")
         audit = LanguageAudit(Corpus(args.questions_dir), Detector.load())
         baseline = ExperimentScore.read(args.baseline, audit)

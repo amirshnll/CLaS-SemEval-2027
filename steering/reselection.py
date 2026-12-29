@@ -149,7 +149,8 @@ class Reselection:
         accepted = [c for c in comparisons if not c.reasons]
         winner = (
             max(
-                accepted, key=lambda c: c.gain - self.uncertainty * c.standard_error
+                accepted,
+                key=lambda c: c.gain - self.uncertainty * c.standard_error,
             ).name
             if accepted
             else old.name

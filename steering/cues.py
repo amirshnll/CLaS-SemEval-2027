@@ -54,18 +54,24 @@ class TokenCues:
             letters = [c for c in word if c.isalpha()]
             if target == "ja":
                 kana.append(
-                    any("ぁ" <= c <= "ゖ" or "ァ" <= c <= "ヺ" for c in letters)
+                    any(
+                        "ぁ" <= c <= "ゖ" or "ァ" <= c <= "ヺ" for c in letters
+                    )
                 )
             openers.append(word.rstrip().endswith(("(", "（")))
             if shared:
                 context.append(value if letters else 0.0)
                 flags.append(
-                    value <= -0.75 and len(letters) >= 3 and word.startswith(" ")
+                    value <= -0.75
+                    and len(letters) >= 3
+                    and word.startswith(" ")
                 )
             else:
                 kinds = {cls.script(c) for c in letters}
                 flags.append(kinds == {left})
-                context.append(float(kinds == {right}) - float(kinds == {left}))
+                context.append(
+                    float(kinds == {right}) - float(kinds == {left})
+                )
         return cls(
             evidence.new_tensor(context),
             torch.tensor(flags, device=evidence.device, dtype=torch.bool),
@@ -78,14 +84,21 @@ class TokenCues:
 
     @staticmethod
     def marked(table: Tensor, ids: Tensor) -> Tensor:
-        return table[ids.clamp(0, len(table) - 1)] & (ids >= 0) & (ids < len(table))
+        return (
+            table[ids.clamp(0, len(table) - 1)]
+            & (ids >= 0)
+            & (ids < len(table))
+        )
 
     def prose(self, prefix: Tensor, paths: Tensor, start: Tensor) -> Tensor:
         valid = torch.ones_like(start, dtype=torch.bool)
         if self.kana is not None:
             valid &= self.marked(self.kana, prefix[:, -32:]).any(1)
         if self.openers is not None:
-            before = torch.arange(paths.size(1), device=paths.device) < start[:, None]
+            before = (
+                torch.arange(paths.size(1), device=paths.device)
+                < start[:, None]
+            )
             valid &= ~(self.marked(self.openers, paths) & before).any(1)
         return valid
 
@@ -101,7 +114,10 @@ class TokenCues:
         for start in range(0, len(evidence), 8192):
             tokens.extend(
                 tokenizer.batch_decode(
-                    [[x] for x in range(start, min(start + 8192, len(evidence)))],
+                    [
+                        [x]
+                        for x in range(start, min(start + 8192, len(evidence)))
+                    ],
                     skip_special_tokens=True,
                     clean_up_tokenization_spaces=False,
                 )
@@ -116,4 +132,6 @@ class TokenCues:
             return mass
         others = (scores[:, 1:].float().softmax(1) * likely[:, 1:]).sum(1)
         fresh = ~ids.eq(indices[:, :1]).any(1)
-        return torch.where(likely[:, 0] & fresh, torch.minimum(mass, others), 0.0)
+        return torch.where(
+            likely[:, 0] & fresh, torch.minimum(mass, others), 0.0
+        )

@@ -32,7 +32,9 @@ class Moments:
         positive = ((values > 0) & live).sum((0, 1), dtype=torch.int32)
         n = live.sum()
         self.total = summed if self.total is None else self.total + summed
-        self.positive = positive if self.positive is None else self.positive + positive
+        self.positive = (
+            positive if self.positive is None else self.positive + positive
+        )
         self.count = n if self.count is None else self.count + n
 
     @property
@@ -116,12 +118,20 @@ class Profiles:
 
     @classmethod
     def load(
-        cls, path: Path, model: Model, precision: Precision, device: torch.device
+        cls,
+        path: Path,
+        model: Model,
+        precision: Precision,
+        device: torch.device,
     ) -> "Profiles":
         reader = cast(Callable[..., safe_open], safe_open)
         with reader(str(path), framework="pt", device="cpu") as f:
             meta = f.metadata() or {}
-            if (meta.get("model"), meta.get("revision"), meta.get("precision")) != (
+            if (
+                meta.get("model"),
+                meta.get("revision"),
+                meta.get("precision"),
+            ) != (
                 model.value,
                 model.revision,
                 precision.value,
@@ -159,7 +169,9 @@ class Survey:
             for i, stats in enumerate((residual, gates)):
                 for index, meter in enumerate(stats):
                     block = self.runtime.decoder.layer(index).block
-                    module = block if i == 0 else block.get_submodule("mlp.act_fn")
+                    module = (
+                        block if i == 0 else block.get_submodule("mlp.act_fn")
+                    )
 
                     def capture(
                         module: nn.Module,
@@ -175,7 +187,9 @@ class Survey:
     @torch.inference_mode()
     def fit(self, codes: Sequence[str], out: Path) -> Profiles:
         if self.batch < 1 or self.samples < 2 or not codes:
-            raise ValueError("Choose a positive batch and aligned training sentences")
+            raise ValueError(
+                "Choose a positive batch and aligned training sentences"
+            )
         layers = list(range(self.runtime.decoder.depth))
         residuals = []
         means = []
@@ -191,9 +205,8 @@ class Survey:
                 residual = [Moments() for _ in layers]
                 gates = [Moments() for _ in layers]
                 for start in range(0, len(lines), self.batch):
-                    tokens = self.runtime.encode(
-                        lines[start : start + self.batch], False
-                    )
+                    stop = start + self.batch
+                    tokens = self.runtime.encode(lines[start:stop], False)
                     valid = tokens.mask.clone()
                     for special in self.runtime.tokenizer.all_special_ids:
                         valid = valid.masked_fill(tokens.ids == special, 0)
@@ -206,9 +219,13 @@ class Survey:
                 width = Transition.width(chat)
                 suffix = chat.ids[0, -width:]
                 if terminal is not None and not torch.equal(terminal, suffix):
-                    raise ValueError("Different assistant suffixes across languages")
+                    raise ValueError(
+                        "Different assistant suffixes across languages"
+                    )
                 terminal = suffix
-                states = Transition.collect(self.runtime.decoder, chat, layers, width)
+                states = Transition.collect(
+                    self.runtime.decoder, chat, layers, width
+                )
                 positions.append(torch.stack([states[i] for i in layers]))
                 print(code, counts[-1], width, flush=True)
         return Profiles(
@@ -242,7 +259,9 @@ def main() -> None:
         )
         (args.out / "run.json").write_text(
             json.dumps(
-                vars(args) | {"revision": model.revision}, default=str, indent=2
+                vars(args) | {"revision": model.revision},
+                default=str,
+                indent=2,
             ),
             encoding="utf-8",
         )

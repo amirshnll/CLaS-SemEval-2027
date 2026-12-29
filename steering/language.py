@@ -14,7 +14,9 @@ from steering.monitor import Monitor
 
 
 class Classifier(Protocol):
-    def predict(self, text: str, k: int) -> tuple[Iterable[str], Iterable[float]]: ...
+    def predict(
+        self, text: str, k: int
+    ) -> tuple[Iterable[str], Iterable[float]]: ...
 
 
 @dataclass(frozen=True)
@@ -28,7 +30,9 @@ class Detector:
     def load(cls) -> "Detector":
         import fasttext
 
-        path = hf_hub_download(cls.repository, "model.bin", revision=cls.revision)
+        path = hf_hub_download(
+            cls.repository, "model.bin", revision=cls.revision
+        )
         return cls(fasttext.load_model(path))
 
     def identify(self, text: str) -> str:
@@ -70,7 +74,9 @@ class LanguageAudit:
         if self.calibration is not None:
             seen = {line.strip() for line in self.calibration.lines(source)}
             if any(prompt.strip() in seen for prompt in prompts):
-                raise ValueError("Calibration and evaluation questions overlap")
+                raise ValueError(
+                    "Calibration and evaluation questions overlap"
+                )
         labels: list[str] = []
         for i, (prompt, row) in enumerate(zip(prompts, rows, strict=True)):
             if (row["question_idx"], row["input"], row["original_prompt"]) != (
@@ -78,7 +84,9 @@ class LanguageAudit:
                 prompt,
                 prompt,
             ):
-                raise ValueError(f"Question alignment failed in {path} at row {i}")
+                raise ValueError(
+                    f"Question alignment failed in {path} at row {i}"
+                )
             if not isinstance(row["output"], str):
                 raise TypeError(f"Expected text in {path} at row {i}")
             labels.append(self.detector.identify(row["output"]))
@@ -109,9 +117,13 @@ def main() -> None:
     parser.add_argument("--calibration-dir", type=Path)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
-    calibration = Corpus(args.calibration_dir) if args.calibration_dir else None
+    calibration = (
+        Corpus(args.calibration_dir) if args.calibration_dir else None
+    )
     with Monitor(args.out).stage("language_id"):
-        audit = LanguageAudit(Corpus(args.questions_dir), Detector.load(), calibration)
+        audit = LanguageAudit(
+            Corpus(args.questions_dir), Detector.load(), calibration
+        )
         audit.write(args.files, args.out / "scores.json")
 
 

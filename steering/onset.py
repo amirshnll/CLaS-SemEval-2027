@@ -62,27 +62,38 @@ class Search:
     @staticmethod
     def utility(review: Review) -> float:
         bad = fmean(
-            r.fidelity.repetition_rate > 0.25 or r.fidelity.empty for r in review.rows
+            r.fidelity.repetition_rate > 0.25 or r.fidelity.empty
+            for r in review.rows
         )
         return (
-            review.score - 0.4 * bad - 0.2 * review.repetition + 0.15 * review.matched
+            review.score
+            - 0.4 * bad
+            - 0.2 * review.repetition
+            + 0.15 * review.matched
         )
 
     @classmethod
     def shortlist(cls, initial: dict[Dose, Review], count: int) -> list[Dose]:
-        return sorted(initial, key=lambda d: (-cls.utility(initial[d]), d.cost))[:count]
+        return sorted(
+            initial, key=lambda d: (-cls.utility(initial[d]), d.cost)
+        )[:count]
 
     @classmethod
-    def best(cls, initial: dict[Dose, Review], confirmed: dict[Dose, Review]) -> Dose:
+    def best(
+        cls, initial: dict[Dose, Review], confirmed: dict[Dose, Review]
+    ) -> Dose:
         def score(d: Dose) -> tuple[float, float]:
             return (
-                0.2 * cls.utility(initial[d]) + 0.8 * cls.utility(confirmed[d]),
+                0.2 * cls.utility(initial[d])
+                + 0.8 * cls.utility(confirmed[d]),
                 -d.cost,
             )
 
         return max(confirmed, key=score)
 
-    def rank(self, trial: Trial, choices: Sequence[Dose]) -> dict[Dose, Review]:
+    def rank(
+        self, trial: Trial, choices: Sequence[Dose]
+    ) -> dict[Dose, Review]:
         decoder = self.runtime.decoder
         results: dict[Dose, Review] = {}
         size = 48 // len(trial.prompts.ids)
@@ -95,7 +106,8 @@ class Search:
         for layer, current in groupby(sorted(choices, key=index), key=index):
             items = list(current)
             for start in range(0, len(items), size):
-                group = items[start : start + size]
+                stop = start + size
+                group = items[start:stop]
                 batch = PulseBatch.expand(
                     trial.prompts, [d.apply(self.shifts[layer]) for d in group]
                 )
@@ -104,8 +116,9 @@ class Search:
                 values = self.evaluator.assess(
                     trial.reference, self.runtime.decode(ids)
                 )
+                stride = len(group)
                 for i, d in enumerate(group):
-                    results[d] = Review(str(d), tuple(values[i :: len(group)]))
+                    results[d] = Review(str(d), tuple(values[i::stride]))
         return results
 
     @classmethod
@@ -115,17 +128,27 @@ class Search:
             for d, r in results.items()
         ]
 
-    def fit(self, screen: Trial, confirm: Trial, guard: Trial, root: Path) -> Prefix:
+    def fit(
+        self, screen: Trial, confirm: Trial, guard: Trial, root: Path
+    ) -> Prefix:
         monitor = Monitor(root)
         with monitor.stage("screen"):
-            trials = self.rank(screen, [d for i in self.shifts for d in self.grid(i)])
+            trials = self.rank(
+                screen, [d for i in self.shifts for d in self.grid(i)]
+            )
             best = [
-                self.shortlist({d: r for d, r in trials.items() if d.layer == i}, 4)
+                self.shortlist(
+                    {d: r for d, r in trials.items() if d.layer == i}, 4
+                )
                 for i in self.shifts
             ]
-            layers = sorted(best, key=lambda group: -self.utility(trials[group[0]]))[:3]
+            layers = sorted(
+                best, key=lambda group: -self.utility(trials[group[0]])
+            )[:3]
         with monitor.stage("confirm"):
-            refined = self.rank(confirm, [d for group in layers for d in group])
+            refined = self.rank(
+                confirm, [d for group in layers for d in group]
+            )
             finalists = self.shortlist(refined, 3)
         with monitor.stage("guard"):
             checked = self.rank(guard, finalists)
@@ -180,12 +203,16 @@ def main() -> None:
     longer = Corpus(args.guard_dir).lines(source)
     Development(data.screen + data.confirm, longer)
     with monitor.stage("load"):
-        runtime = Runtime.load(model.value, model.revision, args.precision, device)
+        runtime = Runtime.load(
+            model.value, model.revision, args.precision, device
+        )
         encoder = Encoder.load(device)
         detector = Detector.load()
         (args.reports / "run.json").write_text(
             json.dumps(
-                vars(args) | {"revision": model.revision}, default=str, indent=2
+                vars(args) | {"revision": model.revision},
+                default=str,
+                indent=2,
             ),
             encoding="utf-8",
         )

@@ -30,13 +30,18 @@ class AdaptiveTraining:
         self.options = options
         self.allowed = set(base.questions)
         self.labels = [
-            Label(base.option, row, *languages[row.question]) for row in base.rows
+            Label(base.option, row, *languages[row.question])
+            for row in base.rows
         ]
         self.prompts: dict[str, str] = {}
         self.scores: dict[str, dict[Option, Outcome | None]] = {}
 
     def add(
-        self, option: Option, pair: Pair, before: GradedAnswer, after: GradedAnswer
+        self,
+        option: Option,
+        pair: Pair,
+        before: GradedAnswer,
+        after: GradedAnswer,
     ) -> None:
         key = Observation.fingerprint(pair.question)
         if (
@@ -75,7 +80,12 @@ class AdaptiveTraining:
                     after.fluency - before.fluency,
                 )
                 self.labels.append(
-                    Label(option, row, before.assessment.hit, after.assessment.hit)
+                    Label(
+                        option,
+                        row,
+                        before.assessment.hit,
+                        after.assessment.hit,
+                    )
                 )
         self.prompts[key] = pair.question
         self.scores.setdefault(key, {})[option] = outcome
@@ -88,7 +98,9 @@ class AdaptiveTraining:
             if len(results) != len(self.options):
                 raise ValueError("Incomplete set of steering actions")
             valid = tuple(
-                v for option in self.options if (v := results[option]) is not None
+                v
+                for option in self.options
+                if (v := results[option]) is not None
             )
             if len(valid) == len(self.options):
                 matched.append((key, valid))
@@ -99,7 +111,9 @@ class AdaptiveTraining:
             PromptTrial(key, tuple(x), scores)
             for (key, scores), x in zip(matched, vectors.tolist(), strict=True)
         )
-        adaptation = Adaptation(PromptStudy(self.options, trials), tuple(self.labels))
+        adaptation = Adaptation(
+            PromptStudy(self.options, trials), tuple(self.labels)
+        )
         refinement = (
             self.base.refinement
             if topics is None

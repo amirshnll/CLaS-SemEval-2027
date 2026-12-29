@@ -54,11 +54,17 @@ class SemanticMemory:
         self.encoder = encoder
         self.batch = batch
         self.threshold = threshold
-        self.cutoff = float(torch.tensor(threshold, dtype=torch.float32, device="cpu"))
+        self.cutoff = float(
+            torch.tensor(threshold, dtype=torch.float32, device="cpu")
+        )
         self.corroborate = corroborate
         self.compact = compact
-        if regulator is not None and (not compact or len(regulator.targets) != batch):
-            raise ValueError("Feedback requires compact windows for the same batch")
+        if regulator is not None and (
+            not compact or len(regulator.targets) != batch
+        ):
+            raise ValueError(
+                "Feedback requires compact windows for the same batch"
+            )
         self.regulator = regulator
         self.reset()
 
@@ -96,7 +102,10 @@ class SemanticMemory:
         return len(supported) >= 2
 
     def _resolve(
-        self, step: int, candidates: dict[int, list[Passage]], groups: list[Tensor]
+        self,
+        step: int,
+        candidates: dict[int, list[Passage]],
+        groups: list[Tensor],
     ) -> list[int]:
         lags = [0] * self.batch
         if not groups:
@@ -119,15 +128,21 @@ class SemanticMemory:
     def scan(self, history: Recurrence) -> Tensor | None:
         if not history.step or history.step % self.span:
             return None
-        if len(history.tokens) != self.batch or history.tokens.size(1) < self.span:
+        if (
+            len(history.tokens) != self.batch
+            or history.tokens.size(1) < self.span
+        ):
             raise ValueError("Incompatible semantic history")
         active = history.active.tolist()
         rows = [i for i, live in enumerate(active) if live or not self.compact]
         self.inactive += self.batch - len(rows)
         if not rows:
             return None
-        tokens = history.tokens[:, -self.span :]
-        texts = self.runtime.decode(tokens if len(rows) == self.batch else tokens[rows])
+        span = self.span
+        tokens = history.tokens[:, -span:]
+        texts = self.runtime.decode(
+            tokens if len(rows) == self.batch else tokens[rows]
+        )
         vectors = self._vectors(texts)
         candidates: dict[int, list[Passage]] = {}
         groups: list[Tensor] = []
@@ -146,8 +161,12 @@ class SemanticMemory:
             if not eligible:
                 continue
             candidates[i] = eligible
-            groups.append(torch.stack([item.vector for item in eligible]) @ vector)
+            groups.append(
+                torch.stack([item.vector for item in eligible]) @ vector
+            )
         lags = self._resolve(history.step, candidates, groups)
         if self.regulator is not None:
-            self.regulator.observe(history, rows, texts, vectors, lags, self.span)
+            self.regulator.observe(
+                history, rows, texts, vectors, lags, self.span
+            )
         return history.lag.new_tensor(lags) if any(lags) else None

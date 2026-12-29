@@ -33,11 +33,15 @@ class Plan:
             skip = 0
             if action is None and self.prefix is not None:
                 stack.enter_context(
-                    self.prefix.apply(decoder.layer(self.prefix.layer).block, batch)
+                    self.prefix.apply(
+                        decoder.layer(self.prefix.layer).block, batch
+                    )
                 )
                 skip = self.prefix.steps
             control = Controller(self.actuator, self.policy, action, skip)
-            stack.enter_context(Edit(decoder.layer(self.index).block, control).apply())
+            stack.enter_context(
+                Edit(decoder.layer(self.index).block, control).apply()
+            )
             yield control
 
 
@@ -87,7 +91,9 @@ class Calibrator:
         states = trace.sample.residual
         features = self.actuator.features(states, position)
         changes = self.actuator.changes(states)
-        with Edit(layer.block, lambda _: changes.flatten(0, 1), once=True).apply():
+        with Edit(
+            layer.block, lambda _: changes.flatten(0, 1), once=True
+        ).apply():
             generated = self.decoder.generate(self.branches(batch), horizon)
         tokens = generated.reshape(len(states), len(Action), -1)
         cost = changes.norm(dim=-1) / max(self.actuator.options.limit, 1e-6)
@@ -95,7 +101,9 @@ class Calibrator:
         if tokens.size(2) < 2:
             drift = torch.zeros(len(states), device=states.device)
         else:
-            drift = self.outcomes.vocabulary.drift(tokens[:, Action.NONE]).float()
+            drift = self.outcomes.vocabulary.drift(
+                tokens[:, Action.NONE]
+            ).float()
         return Example(features, drift, gains), tokens
 
     @torch.inference_mode()
@@ -115,16 +123,20 @@ class Calibrator:
             start, tokens = self._compare(batch, 0, horizon)
             rows.append(start)
             if initial is not None:
-                with initial.apply(self.decoder.layer(initial.layer).block, batch):
+                with initial.apply(
+                    self.decoder.layer(initial.layer).block, batch
+                ):
                     seed = self.decoder.generate(batch, initial.steps)
                 valid = ~torch.isin(
                     seed, seed.new_tensor([self.decoder.pad, *endings])
                 ).any(-1)
                 if valid.any():
-                    seeded = Tokens(batch.ids[valid], batch.mask[valid]).append(
-                        seed[valid]
+                    seeded = Tokens(
+                        batch.ids[valid], batch.mask[valid]
+                    ).append(seed[valid])
+                    rows.append(
+                        self._compare(seeded, seed.size(1), horizon)[0]
                     )
-                    rows.append(self._compare(seeded, seed.size(1), horizon)[0])
             for action, length in (
                 (Action.NONE, horizon // 2),
                 (Action.DIFFMEAN, horizon),
@@ -136,7 +148,9 @@ class Calibrator:
                     partial = Tokens(batch.ids[live], batch.mask[live]).append(
                         prefix[live]
                     )
-                    example, _ = self._compare(partial, prefix.size(1), horizon)
+                    example, _ = self._compare(
+                        partial, prefix.size(1), horizon
+                    )
                     rows.append(example)
         if not rows:
             raise ValueError("No calibration questions")

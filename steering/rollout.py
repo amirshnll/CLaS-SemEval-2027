@@ -11,14 +11,23 @@ class Rollout:
     def __init__(self, decoder: Decoder) -> None:
         original = decoder.model
         architecture = original.config.model_type
-        self.window: int | None = getattr(original.config, "sliding_window", None)
+        self.window: int | None = getattr(
+            original.config, "sliding_window", None
+        )
         if architecture not in {"llama", "cohere2"} or (
             architecture == "llama" and self.window
         ):
             raise ValueError("Expected Llama or Tiny Aya for cached forecasts")
-        if any(m._forward_hooks or m._forward_pre_hooks for m in original.modules()):
-            raise ValueError("Prepare the forecast before installing steering hooks")
-        self.model = deepcopy(original, {id(p): p for p in original.parameters()})
+        if any(
+            m._forward_hooks or m._forward_pre_hooks
+            for m in original.modules()
+        ):
+            raise ValueError(
+                "Prepare the forecast before installing steering hooks"
+            )
+        self.model = deepcopy(
+            original, {id(p): p for p in original.parameters()}
+        )
         self.depth = decoder.depth
 
     def check_length(self, length: int) -> None:

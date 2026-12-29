@@ -32,7 +32,9 @@ class Adjustment:
         progress = ((states.float() - self.source) * direction).sum(
             (1, 2)
         ) / direction.square().sum().clamp_min(1e-8)
-        return torch.clamp(torch.ones_like(progress) - progress * 0.65, 0.5, 1.35)
+        return torch.clamp(
+            torch.ones_like(progress) - progress * 0.65, 0.5, 1.35
+        )
 
 
 @dataclass(frozen=True)
@@ -44,7 +46,8 @@ class Option:
 
     def __post_init__(self) -> None:
         if (
-            self.method not in {"base", "scaled", "boundary", "stream", "fixed"}
+            self.method
+            not in {"base", "scaled", "boundary", "stream", "fixed"}
             or self.layer < 0
             or min(self.final, self.strength) <= 0
             or not isfinite(self.final + self.strength)
@@ -79,8 +82,14 @@ class Correction:
     def modulate(batch: PulseBatch, factors: Tensor) -> PulseBatch:
         if factors.shape != (batch.vectors.size(0),):
             raise ValueError("Supply one strength per question")
-        lead = batch.lead * factors[:, None, None] if batch.lead is not None else None
-        return replace(batch, vectors=batch.vectors * factors[:, None], lead=lead)
+        lead = (
+            batch.lead * factors[:, None, None]
+            if batch.lead is not None
+            else None
+        )
+        return replace(
+            batch, vectors=batch.vectors * factors[:, None], lead=lead
+        )
 
     @staticmethod
     @contextmanager
@@ -147,7 +156,9 @@ class Correction:
         return normalize(direction, dim=0)
 
     @contextmanager
-    def apply(self, batch: Tokens, option: Option, gains: Tensor) -> Iterator[None]:
+    def apply(
+        self, batch: Tokens, option: Option, gains: Tensor
+    ) -> Iterator[None]:
         decoder = self.runtime.decoder
         block = decoder.layer(option.layer).block
         if gains.shape != (batch.ids.size(0),):
@@ -155,7 +166,11 @@ class Correction:
         if option.method in {"stream", "fixed"}:
             if option.method == "fixed":
                 gains = torch.ones_like(gains)
-            delta = gains[:, None] * self.difference(option.layer) * option.strength
+            delta = (
+                gains[:, None]
+                * self.difference(option.layer)
+                * option.strength
+            )
             with self.stream(block, delta):
                 yield
             return
@@ -171,7 +186,9 @@ class Correction:
             stack.enter_context(pulses.apply(block))
             if option.method == "scaled" and isinstance(self.incumbent, Plan):
                 plan = self.incumbent
-                control = Controller(plan.actuator, plan.policy, skip=initial.steps)
+                control = Controller(
+                    plan.actuator, plan.policy, skip=initial.steps
+                )
                 stack.enter_context(
                     Edit(decoder.layer(plan.index).block, control).apply()
                 )
@@ -188,7 +205,11 @@ class Correction:
         if option.method in {"base", "fixed"}:
             gains = torch.ones(len(batch.ids), device=self.runtime.device)
         else:
-            values = known if known is not None else self.gains(batch, {option.layer})
+            values = (
+                known
+                if known is not None
+                else self.gains(batch, {option.layer})
+            )
             gains = values[option.layer]
         with self.apply(batch, option, gains):
             output = self.runtime.decoder.generate(batch, limit)

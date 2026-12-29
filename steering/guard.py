@@ -70,10 +70,16 @@ class Challenger:
 
     @torch.inference_mode()
     def compare(
-        self, key: Identity, paths: Sequence[Path], destination: PlanStore, root: Path
+        self,
+        key: Identity,
+        paths: Sequence[Path],
+        destination: PlanStore,
+        root: Path,
     ) -> Review:
         if self.evaluator.target != key.target or destination.root in paths:
-            raise ValueError("Provide the matching target and a separate output store")
+            raise ValueError(
+                "Provide the matching target and a separate output store"
+            )
         trial = self.trial
         results = []
         monitor = Monitor(root / key.pair)

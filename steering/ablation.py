@@ -30,7 +30,9 @@ class AlignedSentences:
     @staticmethod
     def lines(archive: tarfile.TarFile, code: str, split: str) -> list[str]:
         name = REGISTRY[code].flores
-        stream = archive.extractfile(f"./flores200_dataset/{split}/{name}.{split}")
+        stream = archive.extractfile(
+            f"./flores200_dataset/{split}/{name}.{split}"
+        )
         if stream is None:
             raise ValueError(f"Missing {split} data for {code}")
         with stream:
@@ -52,13 +54,14 @@ class AlignedSentences:
                 pool[code] = lines
         for model in (Model.LLAMA, Model.AYA):
             load = cast(
-                Callable[..., PreTrainedTokenizerBase], AutoTokenizer.from_pretrained
+                Callable[..., PreTrainedTokenizerBase],
+                AutoTokenizer.from_pretrained,
             )
             tokenizer = load(model.value, revision=model.revision)
             for texts in pool.values():
-                rows = tokenizer([texts[i] for i in ids], add_special_tokens=False)[
-                    "input_ids"
-                ]
+                rows = tokenizer(
+                    [texts[i] for i in ids], add_special_tokens=False
+                )["input_ids"]
                 valid.difference_update(
                     i
                     for i, seq in zip(ids, rows, strict=True)
@@ -68,7 +71,10 @@ class AlignedSentences:
         chosen = [i for i in ids if i in valid][:24]
         if len(chosen) != 24:
             raise ValueError("Too few unseen parallel sentences")
-        return cls(chosen, {c: [lines[i] for i in chosen] for c, lines in pool.items()})
+        return cls(
+            chosen,
+            {c: [lines[i] for i in chosen] for c, lines in pool.items()},
+        )
 
 
 @dataclass(frozen=True)
@@ -89,10 +95,14 @@ class PredictionWindow:
             raise ValueError("Insufficient context")
         n = min(limit, max(map(len, rows)))
         ids = torch.tensor(
-            [[pad] * max(0, n - len(row)) + row[:n] for row in rows], device=device
+            [[pad] * max(0, n - len(row)) + row[:n] for row in rows],
+            device=device,
         )
         mask = torch.tensor(
-            [[0] * max(0, n - len(row)) + [1] * min(n, len(row)) for row in rows],
+            [
+                [0] * max(0, n - len(row)) + [1] * min(n, len(row))
+                for row in rows
+            ],
             device=device,
         )
         return cls(Tokens(ids[:, :-1], mask[:, :-1]), ids[:, -width:])
@@ -141,9 +151,13 @@ class MaskStudy:
         return masks
 
     @torch.inference_mode()
-    def probe(self, runtime: Runtime, code: str, texts: list[str]) -> dict[str, object]:
+    def probe(
+        self, runtime: Runtime, code: str, texts: list[str]
+    ) -> dict[str, object]:
         batch = runtime.tokenizer(texts, add_special_tokens=False)["input_ids"]
-        window = PredictionWindow.build(batch, runtime.device, runtime.decoder.pad)
+        window = PredictionWindow.build(
+            batch, runtime.device, runtime.decoder.pad
+        )
         losses = {"base": window.evaluate(runtime)}
         masks = self.masks(code)
         for label, channels in masks.items():
@@ -176,11 +190,18 @@ class Ablation:
                 / self.model.name.lower()
             )
             directions = Directions.load(
-                folder / "directions.safetensors", self.model, torch.device("cpu")
+                folder / "directions.safetensors",
+                self.model,
+                torch.device("cpu"),
             )
-            study = MaskStudy(directions.atlas, directions.profiles.rates.size(-1))
+            study = MaskStudy(
+                directions.atlas, directions.profiles.rates.size(-1)
+            )
             runtime = Runtime.load(
-                self.model.value, self.model.revision, self.precision, self.device
+                self.model.value,
+                self.model.revision,
+                self.precision,
+                self.device,
             )
         for code, texts in examples.texts.items():
             with monitor.stage(code):
@@ -198,7 +219,10 @@ def main() -> None:
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
-        "--precision", type=Precision, choices=list(Precision), default=Precision.BF16
+        "--precision",
+        type=Precision,
+        choices=list(Precision),
+        default=Precision.BF16,
     )
     parser.add_argument("--device", type=int, default=0)
     args = parser.parse_args()

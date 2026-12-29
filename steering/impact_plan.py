@@ -35,7 +35,8 @@ class ImpactPlan:
             or self.option.method not in {"stream", "fixed"}
         ):
             raise ValueError(
-                "Paired forecasts require continuous steering and 300 observations"
+                "Paired forecasts require continuous "
+                "steering and 300 observations"
             )
         if (
             self.identity.model != Model.LLAMA.value
@@ -53,10 +54,14 @@ class ImpactPlan:
                 raise ValueError("Adaptive horizons start at eight tokens")
             self.adaptation.validate(self.option, self.questions, self.rows)
 
-    def build(self, device: torch.device, questions: list[str]) -> ResponseEffect:
+    def build(
+        self, device: torch.device, questions: list[str]
+    ) -> ResponseEffect:
         ids = [Observation.fingerprint(q) for q in questions]
         if set(self.questions).intersection(ids):
-            raise ValueError("Impact training and evaluation questions overlap")
+            raise ValueError(
+                "Impact training and evaluation questions overlap"
+            )
         return ResponseEffect.fit(self.rows, device)
 
     def route(self) -> dict[str, object]:
@@ -85,7 +90,9 @@ class ImpactPlan:
             raise ValueError("Incompatible intervention records")
         try:
             rows = tuple(
-                Observation(r["question"], tuple(r["features"]), tuple(r["effects"]))
+                Observation(
+                    r["question"], tuple(r["features"]), tuple(r["effects"])
+                )
                 for r in samples
             )
             return cls(

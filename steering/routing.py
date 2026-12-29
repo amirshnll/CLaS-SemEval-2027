@@ -36,7 +36,9 @@ class Selection:
             or len({len(r.rows) for r in rows}) != 1
             or len({r.name for r in rows}) != len(rows)
         ):
-            raise ValueError("Compare distinct interventions on matched prompts")
+            raise ValueError(
+                "Compare distinct interventions on matched prompts"
+            )
         old = rows[0]
         safe = [
             r
@@ -47,7 +49,9 @@ class Selection:
             and r.score >= old.score
         ]
         best = max(safe, key=Search.utility)
-        return best if Search.utility(best) > Search.utility(old) + 0.03 else old
+        return (
+            best if Search.utility(best) > Search.utility(old) + 0.03 else old
+        )
 
     @staticmethod
     def shortlist(rows: dict[Option, Review]) -> list[Option]:
@@ -65,10 +69,20 @@ class Selection:
     def grid(model: Model, layer: int) -> list[Option]:
         options = [Option("base", layer, 1.0), Option("scaled", layer, 1.0)]
         if model == Model.LLAMA:
-            settings = [(12, 2.0, 0.5), (12, 3.5, 0.5), (16, 2.0, 0.5), (10, 2.0, 1.0)]
+            settings = [
+                (12, 2.0, 0.5),
+                (12, 3.5, 0.5),
+                (16, 2.0, 0.5),
+                (10, 2.0, 1.0),
+            ]
             stream = [(20, 2.5), (20, 5.0), (16, 3.5)]
         elif model == Model.AYA:
-            settings = [(10, 1.5, 1.0), (16, 2.0, 0.5), (16, 2.5, 1.0), (21, 2.5, 0.5)]
+            settings = [
+                (10, 1.5, 1.0),
+                (16, 2.0, 0.5),
+                (16, 2.5, 1.0),
+                (21, 2.5, 0.5),
+            ]
             stream = [(4, 5.0), (4, 10.0), (13, 5.0)]
         else:
             settings = [(4, 2.0, 0.5)]
@@ -111,7 +125,8 @@ class Challenger:
         ):
             members = list(group)
             for i in range(0, len(members), size):
-                yield members[i : i + size]
+                stop = i + size
+                yield members[i:stop]
 
 
 @dataclass(frozen=True)
@@ -130,22 +145,34 @@ class Router:
         width = len(questions[codes[0]])
         step = self.budget // width
         if not step or any(len(q) != width for q in questions.values()):
-            raise ValueError("Expected equally sized sets of development questions")
+            raise ValueError(
+                "Expected equally sized sets of development questions"
+            )
         anchors = {}
         for i in range(0, len(codes), step):
-            group = codes[i : i + step]
-            tokens = self.runtime.encode([q for code in group for q in questions[code]])
-            answers = self.runtime.decode(self.runtime.decoder.generate(tokens, limit))
+            stop = i + step
+            group = codes[i:stop]
+            tokens = self.runtime.encode(
+                [q for code in group for q in questions[code]]
+            )
+            answers = self.runtime.decode(
+                self.runtime.decoder.generate(tokens, limit)
+            )
             for j, code in enumerate(group):
-                anchors[code] = self.encoder.anchor(
-                    answers[j * width : (j + 1) * width]
-                )
+                first = j * width
+                last = first + width
+                anchors[code] = self.encoder.anchor(answers[first:last])
         return anchors
 
     def generate(
-        self, jobs: list[Challenger], questions: dict[str, list[str]], limit: int
+        self,
+        jobs: list[Challenger],
+        questions: dict[str, list[str]],
+        limit: int,
     ) -> list[str]:
-        tokens = self.runtime.encode([q for job in jobs for q in questions[job.source]])
+        tokens = self.runtime.encode(
+            [q for job in jobs for q in questions[job.source]]
+        )
         layer, stream = jobs[0].group
         decoder = self.runtime.decoder
         block = decoder.layer(layer).block
@@ -195,20 +222,28 @@ class Router:
                     option,
                     torch.ones_like(f) if option.method == "base" else f,
                 )
-                if isinstance(correction.incumbent, Plan) and option.method in {
+                if isinstance(
+                    correction.incumbent, Plan
+                ) and option.method in {
                     "base",
                     "scaled",
                 }:
                     special.append(job)
                 else:
                     regular.append(job)
-        groups = list(Challenger.batches(regular, self.budget)) if regular else []
+        groups = (
+            list(Challenger.batches(regular, self.budget)) if regular else []
+        )
         groups.extend([item] for item in special)
         for number, group in enumerate(groups, 1):
             job = group[0]
-            if len(group) == 1 and isinstance(self.plans[job.pair].incumbent, Plan):
+            if len(group) == 1 and isinstance(
+                self.plans[job.pair].incumbent, Plan
+            ):
                 batch = self.runtime.encode(questions[job.source])
-                with self.plans[job.pair].apply(batch, job.option, job.factors):
+                with self.plans[job.pair].apply(
+                    batch, job.option, job.factors
+                ):
                     answers = self.runtime.decode(
                         self.runtime.decoder.generate(batch, limit)
                     )
@@ -218,12 +253,16 @@ class Router:
             for i, item in enumerate(group):
                 size = len(item.factors)
                 part = slice(i * size, (i + 1) * size)
-                metrics = anchors[item.source].compare(answers[part], vectors[part])
+                metrics = anchors[item.source].compare(
+                    answers[part], vectors[part]
+                )
                 assessments = tuple(
                     Assessment(self.detector.identify(a) == item.target, q)
                     for a, q in zip(answers[part], metrics, strict=True)
                 )
-                rows[item.pair][item.option] = Review(item.option.name, assessments)
+                rows[item.pair][item.option] = Review(
+                    item.option.name, assessments
+                )
             if number % 10 == 0:
                 print(number, len(groups), flush=True)
         return rows
@@ -244,10 +283,14 @@ class Router:
             initial = self.evaluate(
                 grid, {s: d.screen for s, d in development.items()}, screen
             )
-        finalists = {p: Selection.shortlist(scores) for p, scores in initial.items()}
+        finalists = {
+            p: Selection.shortlist(scores) for p, scores in initial.items()
+        }
         with Monitor(root).stage("confirm"):
             checked = self.evaluate(
-                finalists, {s: d.confirm for s, d in development.items()}, confirm
+                finalists,
+                {s: d.confirm for s, d in development.items()},
+                confirm,
             )
         routes: dict[str, dict[str, object]] = {}
         changes = 0
@@ -283,13 +326,17 @@ def main() -> None:
     parser.add_argument("--confirm", required=True, type=Path)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--batch", type=int, default=48)
-    parser.add_argument("--t3-target", default="ja", choices=["ja", "de", "ru"])
+    parser.add_argument(
+        "--t3-target", default="ja", choices=["ja", "de", "ru"]
+    )
     args = parser.parse_args()
     model: Model = args.model
     device = torch.device("cuda", args.device)
     with Monitor(args.out).stage("setup"):
         profiles = Profiles.load(args.profiles, model, args.precision, device)
-        runtime = Runtime.load(model.value, model.revision, args.precision, device)
+        runtime = Runtime.load(
+            model.value, model.revision, args.precision, device
+        )
         store = PlanStore(args.plans)
         pairs = (
             Coverage(args.t3_target).pairs
@@ -307,15 +354,24 @@ def main() -> None:
             for s, t in pairs
         }
         dev = {
-            s: Development(Corpus(args.screen).lines(s), Corpus(args.confirm).lines(s))
+            s: Development(
+                Corpus(args.screen).lines(s), Corpus(args.confirm).lines(s)
+            )
             for s in dict.fromkeys(s for s, t in pairs)
         }
         router = Router(
-            model, runtime, Encoder.load(device), Detector.load(), plans, args.batch
+            model,
+            runtime,
+            Encoder.load(device),
+            Detector.load(),
+            plans,
+            args.batch,
         )
         (args.out / "run.json").write_text(
             json.dumps(
-                vars(args) | {"revision": model.revision}, default=str, indent=2
+                vars(args) | {"revision": model.revision},
+                default=str,
+                indent=2,
             ),
             encoding="utf-8",
         )

@@ -20,10 +20,13 @@ class Windows:
         if tokens.ndim != 1 or tokens.dtype != torch.long:
             raise ValueError("Expected one token sequence")
         if len(tokens) < cls.horizon + cls.stride:
-            return tokens.new_empty((0, cls.width)), tokens.new_empty((0, cls.horizon))
-        future = tokens[cls.stride :].unfold(0, cls.horizon, cls.stride)
-        past = pad(tokens, (cls.width - cls.stride, 0), value=-1).unfold(
-            0, cls.width, cls.stride
+            return tokens.new_empty((0, cls.width)), tokens.new_empty(
+                (0, cls.horizon)
+            )
+        stride = cls.stride
+        future = tokens[stride:].unfold(0, cls.horizon, stride)
+        past = pad(tokens, (cls.width - stride, 0), value=-1).unfold(
+            0, cls.width, stride
         )
         return past[: len(future)], future
 
@@ -49,7 +52,9 @@ class Windows:
             len(set(self.questions[self.exits == label].tolist())) < 2
             for label in (0, 1)
         ):
-            raise ValueError("Need distinct questions with both language outcomes")
+            raise ValueError(
+                "Need distinct questions with both language outcomes"
+            )
         mass: Tensor = counts[inverse].double().reciprocal()
         return mass
 
@@ -79,14 +84,15 @@ class ExitModel:
             or prefixes.dtype != torch.long
         ):
             raise ValueError("Expected token histories padded on the left")
-        ids = prefixes[:, -Windows.width :]
+        width = Windows.width
+        ids = prefixes[:, -width:]
         active = ids.ge(0).unsqueeze(-1)
         signals = table[ids.clamp_min(0)] * active
         signals = torch.cat((signals, signals.abs()), -1)
         return torch.cat(
             [
                 signals[:, -n:].sum(1) / active[:, -n:].sum(1).clamp_min(1)
-                for n in (Windows.stride, Windows.width)
+                for n in (Windows.stride, width)
             ],
             1,
         )
@@ -107,7 +113,10 @@ class ExitModel:
         coef = x.new_zeros(9)
         for _ in range(24):
             prob = (design @ coef).sigmoid()
-            gradient = design.T @ (mass * (prob - data.exits.double())) + penalty @ coef
+            gradient = (
+                design.T @ (mass * (prob - data.exits.double()))
+                + penalty @ coef
+            )
             curvature = mass * prob * (1 - prob)
             hessian = design.T @ (curvature[:, None] * design) + penalty
             delta = torch.linalg.solve(hessian, gradient)
@@ -136,7 +145,9 @@ class ExitModel:
         }
 
     @classmethod
-    def read(cls, values: dict[str, object], device: torch.device) -> "ExitModel":
+    def read(
+        cls, values: dict[str, object], device: torch.device
+    ) -> "ExitModel":
         size = values.get("size")
         if (
             set(values) != {"size", "ids", "values", "weights"}
@@ -160,5 +171,7 @@ class ExitModel:
         table[ids] = rows
         return cls(
             table.to(device),
-            torch.tensor(values["weights"], dtype=torch.float32, device=device),
+            torch.tensor(
+                values["weights"], dtype=torch.float32, device=device
+            ),
         )

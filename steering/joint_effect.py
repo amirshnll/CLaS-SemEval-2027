@@ -54,17 +54,23 @@ class JointEffect:
     states: Tensor
     targets: Tensor
 
-    def estimate(self, features: Tensor, options: Sequence[Option]) -> JointEstimate:
+    def estimate(
+        self, features: Tensor, options: Sequence[Option]
+    ) -> JointEstimate:
         if (
             features.shape != (len(options), len(self.reference.center))
             or not torch.isfinite(features).all()
         ):
             raise ValueError("Mismatched intervention features")
-        actions = self.actions.new_tensor([self.options.index(o) for o in options])
+        actions = self.actions.new_tensor(
+            [self.options.index(o) for o in options]
+        )
         z = (features.float() - self.reference.center) / self.reference.scale
         distances = (z[:, None] - self.states).square().mean(2)
         distances.masked_fill_(actions[:, None] != self.actions, torch.inf)
-        nearest = distances.argsort(dim=1, stable=True)[:, : self.reference.neighbors]
+        nearest = distances.argsort(dim=1, stable=True)[
+            :, : self.reference.neighbors
+        ]
         radius = distances.gather(1, nearest)[:, -1]
         supported = (radius <= 2.0) & (z.abs().amax(1) <= 3.0)
         predictions = self.targets[nearest].mean(1)
@@ -85,22 +91,32 @@ class Adaptation:
             or len({(r.observation.question, r.option) for r in self.labels})
             != len(self.labels)
         ):
-            raise ValueError("Expected distinct measured question and action pairs")
+            raise ValueError(
+                "Expected distinct measured question and action pairs"
+            )
 
     def validate(
-        self, option: Option, questions: tuple[str, ...], rows: tuple[Observation, ...]
+        self,
+        option: Option,
+        questions: tuple[str, ...],
+        rows: tuple[Observation, ...],
     ) -> None:
         known = set(questions)
         if (
             option != self.study.options[0]
             or any(r.question not in known for r in self.study.trials)
             or any(r.observation.question not in known for r in self.labels)
-            or tuple(r.observation for r in self.labels if r.option == option) != rows
+            or tuple(r.observation for r in self.labels if r.option == option)
+            != rows
         ):
-            raise ValueError("Calibration settings and training population disagree")
+            raise ValueError(
+                "Calibration settings and training population disagree"
+            )
 
     def effects(self, reference: ResponseEffect) -> JointEffect:
-        x = reference.center.new_tensor([r.observation.features for r in self.labels])
+        x = reference.center.new_tensor(
+            [r.observation.features for r in self.labels]
+        )
         states = (x - reference.center) / reference.scale
         targets = reference.center.new_tensor(
             [
@@ -109,9 +125,12 @@ class Adaptation:
             ]
         )
         actions = torch.tensor(
-            [self.study.options.index(r.option) for r in self.labels], device=x.device
+            [self.study.options.index(r.option) for r in self.labels],
+            device=x.device,
         )
-        return JointEffect(reference, self.study.options, actions, states, targets)
+        return JointEffect(
+            reference, self.study.options, actions, states, targets
+        )
 
     @classmethod
     def read(cls, record: object) -> "Adaptation":
@@ -132,7 +151,9 @@ class Adaptation:
             for row in record["labels"]:
                 item = row["observation"]
                 observation = Observation(
-                    item["question"], tuple(item["features"]), tuple(item["effects"])
+                    item["question"],
+                    tuple(item["features"]),
+                    tuple(item["effects"]),
                 )
                 labels.append(
                     Label(
