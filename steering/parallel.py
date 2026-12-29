@@ -11,6 +11,7 @@ from steering.channels import Atlas
 from steering.competition import Corpus, Model
 from steering.decoder import Runtime
 from steering.directions import PairDirections
+from steering.echo_policy import EchoPolicy
 from steering.exit_control import ExitController
 from steering.future_guard import FutureGuard
 from steering.guided_probe import GuidedProbe
@@ -143,6 +144,7 @@ class Parallel:
     fluency: bool = False
     atlas: Atlas | None = None
     boundary: bool = False
+    echo: EchoPolicy | None = None
 
     def __post_init__(self) -> None:
         if self.boundary and (
@@ -154,6 +156,15 @@ class Parallel:
             raise ValueError(
                 "Boundary steering requires self-correcting Llama fluency control"
             )
+        if self.echo is not None and (
+            not self.boundary
+            or self.predictor is None
+            or self.predictor.precision != self.echo.bank.precision
+            or self.echo.bank.vectors.shape != self.profiles.residual.shape[1:]
+            or self.echo.bank.vectors.device != self.runtime.device
+            or self.echo.bank.target not in self.profiles.codes
+        ):
+            raise ValueError("Echo control requires a compatible Llama boundary bundle")
 
     @cached_property
     def word_guard(self) -> PhraseGuard:
@@ -188,6 +199,8 @@ class Parallel:
         if not prompts or not 1 <= limit <= 1024:
             raise ValueError("Expected questions within the generation budget")
         texts = [q.text for q in prompts]
+        if self.echo is not None:
+            self.echo.bank.check(texts)
         vectors, encoded = self.embeddings(texts)
         decisions = self.portfolio.select(prompts, vectors)
         if self.predictor is not None and self.predictor.model != self.portfolio.model:
@@ -314,6 +327,7 @@ class Parallel:
             self.runtime, self.profiles, tuple(q.pair for q in prompts)
         )
         recovery = self.policy(self.portfolio.model, self.fluency)
+        echo = self.echo.control(directions, limit) if self.echo is not None else None
         run = recovery.generate(
             directions,
             batch,
@@ -324,8 +338,19 @@ class Parallel:
             feedback=feedback,
             neurons=neurons,
             phrases=phrases,
+            echo=echo,
         )
         traces = gate.receipts()
+        if echo is not None and self.echo is not None:
+            for trace, target, count in zip(
+                traces, targets, echo.counts.tolist(), strict=True
+            ):
+                if target == self.echo.bank.target:
+                    trace.update(
+                        echo_layer=echo.layer,
+                        echo_strength=self.echo.strength,
+                        echo_steps=count,
+                    )
         if neurons is not None and loop is not None:
             for trace, trials, cells, changes in zip(
                 traces,
