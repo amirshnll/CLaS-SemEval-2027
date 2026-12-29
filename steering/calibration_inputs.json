@@ -1,0 +1,326 @@
+{
+  "calibration": {
+    "de": [
+      "Warum schwimmt Eis auf Wasser?",
+      "Wie kann ich eine eingerissene Buchseite reparieren?",
+      "Welcher Planet ist der Sonne am nächsten?",
+      "Was ist der Unterschied zwischen Kupfer und Messing?",
+      "Wie funktioniert ein Pendel?",
+      "Warum sehen Wolken weiß aus?",
+      "Was ist ein Archiv?",
+      "Wann wird ein Schatten länger?"
+    ],
+    "en": [
+      "Why does ice float on water?",
+      "How can I mend a torn page?",
+      "Which planet is closest to the Sun?",
+      "What is the difference between copper and brass?",
+      "How does a pendulum work?",
+      "Why do clouds look white?",
+      "What is an archive?",
+      "When does a shadow get longer?"
+    ]
+  },
+  "selection": {
+    "de": [
+      "Wie kann eine Schule die Verschwendung von Lebensmitteln verringern?",
+      "Erkläre, wie Solarmodule Strom erzeugen und was ihren Wirkungsgrad beeinflusst.",
+      "Wie halte ich meine Zimmerpflanzen während einer langen Reise gesund?",
+      "Vergleiche die Vor- und Nachteile von Bahn und Flugzeug auf kurzen Strecken.",
+      "Schreibe einen kurzen Dankesbrief an einen Nachbarn, der mir bei der Fahrradreparatur geholfen hat.",
+      "Was passiert mit Schall beim Übergang von Luft zu Wasser?",
+      "Wie kann eine Kleinstadt ihre Straßen für Fußgänger sicherer machen?",
+      "Beschreibe die wichtigsten Unterschiede zwischen einem See und einem Fluss.",
+      "Schlage einen Wochenendplan für eine Familie in einem Küstendorf vor.",
+      "Wie entsteht Rost und wie kann man Gartenmöbel davor schützen?",
+      "Beschreibe ein einfaches Experiment zur Messung der Windrichtung.",
+      "Schreibe den ersten Absatz einer Geschichte über einen verlorenen Koffer."
+    ],
+    "en": [
+      "What are some practical ways a school can reduce food waste?",
+      "Explain how solar panels generate electricity and what affects their efficiency.",
+      "How do I keep my houseplants healthy during a long trip?",
+      "Compare the advantages and drawbacks of trains and planes for short trips.",
+      "Write a short thank you note to a neighbour who helped repair my bicycle.",
+      "What happens to sound when it travels from air into water?",
+      "How can a small town make streets safer for pedestrians?",
+      "Describe the key differences between a lake and a river.",
+      "Suggest a weekend itinerary for a family visiting a coastal village.",
+      "What causes rust and how can we protect outdoor furniture from it?",
+      "Give an example of a simple experiment to measure wind direction.",
+      "Write the opening paragraph of a story about a lost suitcase."
+    ]
+  },
+  "guard": {
+    "en": [
+      "What are the most common causes of delays at airports?",
+      "How do migratory birds navigate during a long journey?",
+      "Write a short message to invite a friend to a photography workshop.",
+      "How can a small theatre make performances affordable for students?",
+      "Explain the difference between voting by mail and voting in person.",
+      "What can a restaurant do to reduce the noise level in its dining room?",
+      "Write a diary entry from the point of view of a lighthouse keeper.",
+      "What should I consider when choosing between a canoe and a kayak?",
+      "Why does the colour of the sky change around sunset?",
+      "Create a fictional conversation between a taxi driver and a visitor to the city.",
+      "I am moving into a smaller apartment. How can I decide what to keep?",
+      "What role does public art play in a neighbourhood?",
+      "Can you explain why a mirror reverses some directions but not others?",
+      "Compare using cash with paying by card when travelling abroad.",
+      "Write an email to tell a colleague that the meeting room has changed.",
+      "How do underwater plants get the light they need to survive?",
+      "Describe how to set up a simple home recording studio.",
+      "Draft a notice asking visitors to keep a public garden clean.",
+      "Give me step by step instructions for making a paper boat.",
+      "What are the main features of a good children's picture book?",
+      "Summarise the process of turning clay into pottery.",
+      "How can an amateur runner stay motivated during the winter?",
+      "Write a product description for a lightweight camping tent.",
+      "What is the difference between an interpreter and a translator?"
+    ]
+  },
+  "probes": {
+    "ar": [
+      "كيف يمكن تقليل الضوضاء في شقة صغيرة؟",
+      "لماذا تهاجر بعض الطيور في الشتاء؟",
+      "اكتب دعوة قصيرة لحضور معرض للصور.",
+      "ما الفرق بين الخريطة والصورة الجوية؟"
+    ],
+    "cs": [
+      "Jak mohu snížit hluk v malém bytě?",
+      "Proč někteří ptáci odlétají na zimu do teplých krajin?",
+      "Napiš krátkou pozvánku na výstavu fotografií.",
+      "Jaký je rozdíl mezi mapou a leteckým snímkem?"
+    ],
+    "de": [
+      "Wie kann man den Lärm in einer kleinen Wohnung reduzieren?",
+      "Warum ziehen manche Vögel im Winter in wärmere Regionen?",
+      "Schreibe eine kurze Einladung zu einer Fotoausstellung.",
+      "Was unterscheidet eine Landkarte von einem Luftbild?"
+    ],
+    "el": [
+      "Πώς μπορώ να μειώσω τον θόρυβο σε ένα μικρό διαμέρισμα;",
+      "Γιατί ορισμένα πουλιά πετούν σε θερμότερα μέρη τον χειμώνα;",
+      "Γράψε μια σύντομη πρόσκληση για μια έκθεση φωτογραφίας.",
+      "Ποια είναι η διαφορά μεταξύ ενός χάρτη και μιας αεροφωτογραφίας;"
+    ],
+    "en": [
+      "How can I reduce noise in a small flat?",
+      "Why do some birds fly to warmer places in winter?",
+      "Write a short invitation to a photography exhibition.",
+      "What is the difference between a map and an aerial photograph?"
+    ],
+    "es": [
+      "¿Cómo puedo reducir el ruido en un piso pequeño?",
+      "¿Por qué algunas aves vuelan a lugares más cálidos en invierno?",
+      "Escribe una invitación breve a una exposición de fotografía.",
+      "¿Qué diferencia hay entre un mapa y una fotografía aérea?"
+    ],
+    "fa": [
+      "چطور می‌توانم سروصدا را در یک آپارتمان کوچک کمتر کنم؟",
+      "چرا بعضی پرنده‌ها در زمستان به مناطق گرم‌تر می‌روند؟",
+      "برای یک نمایشگاه عکاسی دعوت‌نامه‌ای کوتاه بنویس.",
+      "تفاوت نقشه با عکس هوایی چیست؟"
+    ],
+    "fr": [
+      "Comment réduire le bruit dans un petit appartement ?",
+      "Pourquoi certains oiseaux partent-ils vers des régions plus chaudes en hiver ?",
+      "Rédige une courte invitation à une exposition de photographies.",
+      "Quelle est la différence entre une carte et une photographie aérienne ?"
+    ],
+    "hi": [
+      "छोटे फ्लैट में शोर कैसे कम किया जा सकता है?",
+      "कुछ पक्षी सर्दियों में गर्म इलाकों की ओर क्यों उड़ते हैं?",
+      "फोटोग्राफी प्रदर्शनी के लिए एक छोटा निमंत्रण लिखिए।",
+      "नक्शे और हवाई तस्वीर में क्या अंतर है?"
+    ],
+    "ja": [
+      "小さなアパートで騒音を減らすにはどうすればいいですか？",
+      "冬になると暖かい地域へ移動する鳥がいるのはなぜですか？",
+      "写真展への短い招待状を書いてください。",
+      "地図と航空写真の違いは何ですか？"
+    ],
+    "ko": [
+      "작은 아파트에서 소음을 줄이려면 어떻게 해야 하나요?",
+      "일부 새들은 왜 겨울에 따뜻한 곳으로 이동하나요?",
+      "사진 전시회에 초대하는 짧은 글을 써 주세요.",
+      "지도와 항공 사진의 차이점은 무엇인가요?"
+    ],
+    "mt": [
+      "Kif nistaʼ nnaqqas l-istorbju f’appartament żgħir?",
+      "Għaliex xi għasafar itiru lejn postijiet aktar sħan fix-xitwa?",
+      "Ikteb stedina qasira għal wirja tar-ritratti.",
+      "X’inhi d-differenza bejn mappa u ritratt mill-ajru?"
+    ],
+    "no": [
+      "Hvordan kan jeg redusere støyen i en liten leilighet?",
+      "Hvorfor flyr noen fugler til varmere strøk om vinteren?",
+      "Skriv en kort invitasjon til en fotoutstilling.",
+      "Hva er forskjellen mellom et kart og et flyfoto?"
+    ],
+    "ru": [
+      "Как уменьшить шум в небольшой квартире?",
+      "Почему некоторые птицы зимой улетают в тёплые края?",
+      "Напиши короткое приглашение на фотовыставку.",
+      "Чем карта отличается от аэрофотоснимка?"
+    ],
+    "sw": [
+      "Ninawezaje kupunguza kelele katika nyumba ndogo?",
+      "Kwa nini ndege wengine huhamia maeneo yenye joto wakati wa baridi?",
+      "Andika mwaliko mfupi wa maonyesho ya picha.",
+      "Kuna tofauti gani kati ya ramani na picha iliyopigwa kutoka angani?"
+    ],
+    "th": [
+      "ฉันจะลดเสียงรบกวนในอพาร์ตเมนต์เล็ก ๆ ได้อย่างไร",
+      "ทำไมนกบางชนิดจึงบินไปยังพื้นที่อบอุ่นกว่าในฤดูหนาว",
+      "เขียนคำเชิญสั้น ๆ ให้มาชมนิทรรศการภาพถ่าย",
+      "แผนที่กับภาพถ่ายทางอากาศต่างกันอย่างไร"
+    ],
+    "tr": [
+      "Küçük bir dairede gürültüyü nasıl azaltabilirim?",
+      "Bazı kuşlar kışın neden daha sıcak bölgelere uçar?",
+      "Bir fotoğraf sergisi için kısa bir davet yazısı yaz.",
+      "Harita ile hava fotoğrafı arasındaki fark nedir?"
+    ],
+    "uk": [
+      "Як зменшити шум у невеликій квартирі?",
+      "Чому деякі птахи відлітають узимку в теплі краї?",
+      "Напиши коротке запрошення на фотовиставку.",
+      "Чим карта відрізняється від аерофотознімка?"
+    ],
+    "vi": [
+      "Làm thế nào để giảm tiếng ồn trong một căn hộ nhỏ?",
+      "Tại sao một số loài chim bay đến vùng ấm hơn vào mùa đông?",
+      "Hãy viết một lời mời ngắn đến triển lãm ảnh.",
+      "Bản đồ khác với ảnh chụp từ trên không như thế nào?"
+    ],
+    "zh": [
+      "怎样减少小公寓里的噪音？",
+      "为什么有些鸟在冬天飞往温暖的地方？",
+      "请写一封简短的摄影展邀请函。",
+      "地图和航拍照片有什么区别？"
+    ]
+  },
+  "confirmation": {
+    "ar": [
+      "لماذا ينتفخ الخبز في الفرن؟",
+      "اقترح طريقتين لترتيب مكتب مشترك.",
+      "اكتب رسالة شكر لجار سقى نباتاتي.",
+      "كم عجلة لسبع دراجات هوائية؟"
+    ],
+    "cs": [
+      "Proč chléb v troubě nabývá na objemu?",
+      "Navrhni dva způsoby, jak uspořádat sdílený pracovní stůl.",
+      "Napiš poděkování sousedovi, který mi zaléval rostliny.",
+      "Kolik kol má dohromady sedm jízdních kol?"
+    ],
+    "de": [
+      "Warum geht Brot im Ofen auf?",
+      "Nenne zwei Möglichkeiten, einen gemeinsam genutzten Schreibtisch zu organisieren.",
+      "Schreibe einen Dankesbrief an einen Nachbarn, der meine Pflanzen gegossen hat.",
+      "Wie viele Räder haben sieben Fahrräder zusammen?"
+    ],
+    "el": [
+      "Γιατί φουσκώνει το ψωμί στον φούρνο;",
+      "Πρότεινε δύο τρόπους οργάνωσης ενός κοινόχρηστου γραφείου.",
+      "Γράψε ένα ευχαριστήριο σημείωμα σε έναν γείτονα που πότισε τα φυτά μου.",
+      "Πόσους τροχούς έχουν συνολικά επτά ποδήλατα;"
+    ],
+    "en": [
+      "Why does bread rise in the oven?",
+      "Suggest two ways to organize a shared desk.",
+      "Write a thank you note to a neighbour who watered my plants.",
+      "How many wheels do seven bicycles have?"
+    ],
+    "es": [
+      "¿Por qué sube el pan en el horno?",
+      "Propón dos maneras de organizar un escritorio compartido.",
+      "Escribe una nota de agradecimiento a un vecino que regó mis plantas.",
+      "¿Cuántas ruedas tienen siete bicicletas en total?"
+    ],
+    "fa": [
+      "چرا نان در فر پف می‌کند؟",
+      "دو روش برای مرتب کردن میز کار مشترک پیشنهاد بده.",
+      "برای همسایه‌ای که به گیاهانم آب داده یادداشت تشکر بنویس.",
+      "هفت دوچرخه روی هم چند چرخ دارند؟"
+    ],
+    "fr": [
+      "Pourquoi le pain gonfle-t-il au four ?",
+      "Propose deux façons de ranger un bureau partagé.",
+      "Écris un mot de remerciement à un voisin qui a arrosé mes plantes.",
+      "Combien de roues ont sept vélos au total ?"
+    ],
+    "hi": [
+      "ओवन में ब्रेड क्यों फूलती है?",
+      "साझा मेज़ को व्यवस्थित रखने के दो तरीके सुझाइए।",
+      "मेरे पौधों को पानी देने वाले पड़ोसी के लिए एक धन्यवाद पत्र लिखिए।",
+      "सात साइकिलों में कुल कितने पहिए होते हैं?"
+    ],
+    "ja": [
+      "パンはなぜオーブンで膨らむのですか？",
+      "共用の机を整理する方法を二つ提案してください。",
+      "植物に水をやってくれた隣人にお礼の手紙を書いてください。",
+      "自転車が7台あると、車輪は全部でいくつですか？"
+    ],
+    "ko": [
+      "빵은 오븐에서 왜 부풀어 오르나요?",
+      "공용 책상을 정리하는 방법 두 가지를 제안해 주세요.",
+      "화분에 물을 준 이웃에게 감사 편지를 써 주세요.",
+      "자전거 일곱 대의 바퀴는 모두 몇 개인가요?"
+    ],
+    "mt": [
+      "Għaliex il-ħobż jogħla fil-forn?",
+      "Issuġġerixxi żewġ modi kif torganizza skrivanija komuni.",
+      "Ikteb nota ta’ ringrazzjament lil ġar li saqqieli l-pjanti.",
+      "Kemm għandhom roti b’kollox seba’ roti tal-pedali?"
+    ],
+    "no": [
+      "Hvorfor hever brød seg i ovnen?",
+      "Foreslå to måter å organisere et felles skrivebord på.",
+      "Skriv en takk til en nabo som vannet plantene mine.",
+      "Hvor mange hjul har sju sykler til sammen?"
+    ],
+    "ru": [
+      "Почему хлеб поднимается в духовке?",
+      "Предложи два способа организовать общий рабочий стол.",
+      "Напиши благодарственную записку соседу, который поливал мои растения.",
+      "Сколько всего колёс у семи велосипедов?"
+    ],
+    "sw": [
+      "Kwa nini mkate hufura unapookwa kwenye tanuri?",
+      "Pendekeza njia mbili za kupanga dawati la pamoja.",
+      "Andika ujumbe wa kumshukuru jirani aliyemwagilia mimea yangu.",
+      "Baiskeli saba zina magurudumu mangapi kwa jumla?"
+    ],
+    "th": [
+      "ทำไมขนมปังถึงฟูในเตาอบ",
+      "เสนอวิธีจัดโต๊ะทำงานที่ใช้ร่วมกันสองวิธี",
+      "เขียนข้อความขอบคุณเพื่อนบ้านที่รดน้ำต้นไม้ให้ฉัน",
+      "จักรยานเจ็ดคันมีล้อรวมกันกี่ล้อ"
+    ],
+    "tr": [
+      "Ekmek fırında neden kabarır?",
+      "Ortak kullanılan bir çalışma masasını düzenlemek için iki yöntem öner.",
+      "Bitkilerimi sulayan komşuma bir teşekkür notu yaz.",
+      "Yedi bisikletin toplam kaç tekerleği vardır?"
+    ],
+    "uk": [
+      "Чому хліб піднімається в духовці?",
+      "Запропонуй два способи впорядкувати спільний робочий стіл.",
+      "Напиши подяку сусідові, який поливав мої рослини.",
+      "Скільки всього коліс у семи велосипедів?"
+    ],
+    "vi": [
+      "Tại sao bánh mì nở trong lò nướng?",
+      "Hãy đề xuất hai cách sắp xếp bàn làm việc dùng chung.",
+      "Viết lời cảm ơn người hàng xóm đã tưới cây giúp tôi.",
+      "Bảy chiếc xe đạp có tất cả bao nhiêu bánh xe?"
+    ],
+    "zh": [
+      "面包为什么在烤箱里会膨胀？",
+      "请提出两种整理共用书桌的方法。",
+      "请给帮我浇花的邻居写一张感谢卡。",
+      "七辆自行车一共有多少个轮子？"
+    ]
+  }
+}
