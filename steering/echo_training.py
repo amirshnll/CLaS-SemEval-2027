@@ -93,7 +93,13 @@ class EchoTraining:
     target: str
 
     def samples(
-        self, folder: Path, corpus: Corpus, source: str, count: int, seen: set[str]
+        self,
+        folder: Path,
+        corpus: Corpus,
+        source: str,
+        count: int,
+        seen: set[str],
+        held: frozenset[str] = frozenset(),
     ) -> list[Sample]:
         doc = json.loads(
             (folder / f"{source}_to_{self.target}.json").read_text(encoding="utf-8")
@@ -112,6 +118,8 @@ class EchoTraining:
         for i, (q, row) in enumerate(zip(questions, rows, strict=True)):
             if (row["question_idx"], row["input"], row["original_prompt"]) != (i, q, q):
                 raise ValueError("Question alignment changed")
+            if Observation.fingerprint(q) in held:
+                continue
             seen.add(Observation.fingerprint(q))
             if self.detector.identify(row["output"]) != self.target:
                 continue
@@ -155,6 +163,7 @@ class EchoTraining:
         count: int,
         *,
         batch: int,
+        held: frozenset[str] = frozenset(),
     ) -> EchoBank:
         if (
             min(count, batch) < 1
@@ -166,7 +175,7 @@ class EchoTraining:
         samples = [
             s
             for source in sources
-            for s in self.samples(folder, corpus, source, count, seen)
+            for s in self.samples(folder, corpus, source, count, seen, held)
         ]
         if not samples:
             raise ValueError("No matching contrast samples")
