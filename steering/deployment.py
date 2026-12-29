@@ -33,6 +33,8 @@ class Deployment:
         limit: int,
     ) -> None:
         method = "v9" if self.runner.atlas is not None else "v8"
+        if self.runner.boundary:
+            method = "v9.1"
         submission = Submission(out, track, self.runner.portfolio.model.value, method)
         monitor = Monitor(reports)
         questions: dict[tuple[str, str], list[str]] = {
@@ -76,6 +78,7 @@ class Deployment:
         *,
         fluency: bool = False,
         self_correcting: bool = False,
+        boundary: bool = False,
     ) -> None:
         root = reports / f"adaptive_{time_ns()}"
         with Monitor(root).stage("load"):
@@ -101,6 +104,7 @@ class Deployment:
                 "limit": limit,
                 "fluency": fluency,
                 "self_correcting": self_correcting,
+                "llama_boundary": boundary,
                 "recovery": asdict(Parallel.policy(model, fluency)),
                 "links": {
                     f"{s}_to_{t}": asdict(link)
@@ -120,6 +124,7 @@ class Deployment:
                 predictor,
                 fluency=fluency,
                 atlas=Atlas.rank(profiles, 64) if self_correcting else None,
+                boundary=boundary,
             )
         cls(runner).publish(schedule, track, out, root, batch, limit)
 

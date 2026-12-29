@@ -53,6 +53,7 @@ class Command:
     adaptive_dir: Path | None = None
     llama_fluency: bool = False
     self_correcting: bool = False
+    llama_boundary: bool = False
 
     @classmethod
     def parse(cls, args: Sequence[str] | None = None) -> "Command":
@@ -113,6 +114,11 @@ class Command:
                 sub.add_argument("--questions-dir", type=Path, required=True)
                 sub.add_argument("--adaptive-dir", type=Path)
                 sub.add_argument(
+                    "--llama-boundary",
+                    action="store_true",
+                    help="Check uncertain openings and steer from the assistant header with --llama-fluency and --self-correcting",
+                )
+                sub.add_argument(
                     "--self-correcting",
                     action="store_true",
                     help="Use passage feedback, selective neurons and joint forecast scoring",
@@ -146,6 +152,15 @@ class Command:
             self.model, self.precision, Track(self.track, self.t3_target), self.batch
         )
         settings.validate_limit(self.limit)
+        if self.llama_boundary and not (
+            self.llama_fluency
+            and self.self_correcting
+            and self.model == Model.LLAMA
+            and self.adaptive_dir is not None
+        ):
+            raise ValueError(
+                "Llama boundary steering requires --adaptive-dir, --llama-fluency and --self-correcting"
+            )
         if self.self_correcting and self.adaptive_dir is None:
             raise ValueError("Self-correction requires an adaptive bundle")
         if self.llama_fluency and (
@@ -170,6 +185,7 @@ class Command:
                 self.limit,
                 fluency=self.llama_fluency,
                 self_correcting=self.self_correcting,
+                boundary=self.llama_boundary,
             )
             return
         keys = [self.model.identity(s, t, self.precision) for s, t in self.pairs()]

@@ -11,6 +11,55 @@ from steering.deployment import Deployment
 from steering.parallel import Responses, Schedule
 
 
+def test_llama_boundary_generation_requires_both_adaptive_controls() -> None:
+    args = [
+        "generate",
+        "--track",
+        "t2",
+        "--questions-dir",
+        "questions",
+        "--adaptive-dir",
+        "bundle",
+        "--out",
+        "answers",
+        "--model",
+    ]
+    controls = ["--self-correcting", "--llama-fluency"]
+    with patch.object(Deployment, "run") as run:
+        for model, flags in [
+            (Model.AYA, controls),
+            (Model.LLAMA, controls[1:]),
+            (Model.LLAMA, controls[:1]),
+        ]:
+            with pytest.raises(ValueError, match="Llama"):
+                Command.parse([*args, model.value, *flags, "--llama-boundary"]).run()
+        run.assert_not_called()
+        Command.parse([*args, Model.LLAMA.value, *controls]).run()
+        assert run.call_args.kwargs["boundary"] is False
+        Command.parse([*args, Model.LLAMA.value, *controls, "--llama-boundary"]).run()
+        assert run.call_args.kwargs["boundary"] is True
+
+
+@pytest.mark.parametrize("enabled,method", [(False, "v9"), (True, "v9.1")])
+def test_boundary_runs_are_identified_without_changing_answers(
+    tmp_path: Path, enabled: bool, method: str
+) -> None:
+    (tmp_path / "de.txt").write_text("Frage\n")
+    schedule = Schedule(Corpus(tmp_path), [("de", "sw")])
+    runner = Mock(boundary=enabled)
+    runner.portfolio.model = Model.LLAMA
+    runner.generate.return_value = Responses(
+        [" Habari "], [{"boundary_applied": enabled}], torch.ones(1, 3)
+    )
+    out = tmp_path / "answers"
+    Deployment(runner).publish(
+        schedule, Track("t2"), out, tmp_path / "metrics", 1, 1024
+    )
+    data = json.loads((out / "de_to_sw.json").read_text())
+    assert data["method"] == method
+    assert data["results"][0]["output"] == " Habari "
+
+
 @pytest.mark.parametrize("model", [Model.LLAMA, Model.AYA])
 def test_closed_loop_is_explicit_and_needs_calibration(model: Model) -> None:
     args = [
