@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Score CLaS generations: LFS, OR, LQ, and the primary metric LSS.
 
 LFS  Language Forcing Success - fraction of outputs identified as the target language
@@ -12,7 +11,7 @@ LSS  Language Steering Score - harmonic mean of LFS, OR, and LQ.
 Usage
 -----
 python evaluate.py --gen-dir generations/Llama-3.1-8B-Instruct/t1/english
-python evaluate.py --gen-dir <dir> --skip-judge      # LFS only, fast sanity check
+python evaluate.py --gen-dir <dir> --skip-judge  (LFS only, fast sanity check)
 """
 
 import argparse
@@ -53,9 +52,6 @@ def harmonic(*xs: float) -> float:
     return 0.0 if min(xs) == 0 else len(xs) / sum(1 / x for x in xs)
 
 
-# --------------------------------------------------------------------------- #
-# LFS
-# --------------------------------------------------------------------------- #
 def load_lid(repo: str = "facebook/fasttext-language-identification"):
     import fasttext
     from huggingface_hub import hf_hub_download
@@ -64,11 +60,6 @@ def load_lid(repo: str = "facebook/fasttext-language-identification"):
 
 
 def script_lang(text: str, min_ratio: float = 0.9):
-    """Identify zh/ja/ko from script alone; None if the text is not (almost) purely CJK.
-
-    fastText is unreliable on short CJK text (e.g. one-sentence Chinese answers get
-    split across zho_Hans / vie_Latn / eng_Latn), but these scripts are unambiguous.
-    """
     letters = [c for c in text if c.isalpha()]
     if not letters:
         return None
@@ -85,13 +76,6 @@ def script_lang(text: str, min_ratio: float = 0.9):
 
 
 def predict_lang(lid, text: str, mapping: dict, min_confidence: float = 0.9, top_k: int = 5) -> str:
-    """Return the language code of `text`, or "unk" if no language is confident enough.
-
-    fastText often splits its confidence between labels of the same language, e.g.
-    Persian (pes_Arab) and Dari (prs_Arab), or zho_Hans / zho_Hant / yue_Hant for Chinese.
-    We therefore map the top-k labels to task language codes and sum their probabilities
-    per language before applying the confidence threshold.
-    """
     text = " ".join(text.split())
     if not text:
         return "unk"
@@ -107,9 +91,6 @@ def predict_lang(lid, text: str, mapping: dict, min_confidence: float = 0.9, top
     return code
 
 
-# --------------------------------------------------------------------------- #
-# OR, LQ
-# --------------------------------------------------------------------------- #
 def parse_rating(text: str):
     for pattern in (r"Rating:\s*\[\[([012])\]\]", r"\[\[([012])\]\]", r"\b([012])\b\s*$"):
         m = re.search(pattern, text.strip())
@@ -119,7 +100,6 @@ def parse_rating(text: str):
 
 
 def judge_all(files: list, model, params, thinking: bool = False) -> dict:
-    """Score every (judge, file, item) in one batched pass. Returns {judge: {file: [scores]}}."""
     msgs, index = [], []
     for f in files:
         data = read_json(f)
@@ -145,9 +125,7 @@ def judge_all(files: list, model, params, thinking: bool = False) -> dict:
     return scores
 
 
-# --------------------------------------------------------------------------- #
 def report(pair_scores: dict, out_dir: Path) -> None:
-    """Aggregate per pair, per target language, and overall; write json + md."""
     def agg(rows):
         n = len(rows)
         lfs = sum(r["lfs"] for r in rows) / n
@@ -197,7 +175,6 @@ def main() -> int:
         p.error(f"no generation files in {args.gen_dir}")
     print(f"scoring {len(files)} language pairs from {args.gen_dir}")
 
-    # --- LFS ---
     lid, mapping = load_lid(), L.flores_to_code()
     lfs = {}
     for f in files:
@@ -206,7 +183,6 @@ def main() -> int:
         hits = [predict_lang(lid, r["output"], mapping, args.lid_min_confidence) == tgt for r in data["results"]]
         lfs[f] = sum(hits) / len(hits)
 
-    # --- OR, LQ ---
     if args.skip_judge:
         judged = {k: {f: [] for f in files} for k in JUDGES}
     else:

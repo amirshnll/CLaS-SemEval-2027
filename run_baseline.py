@@ -1,10 +1,9 @@
-#!/usr/bin/env python3
 """Prompting baseline for the shared task.
 
 python run_baseline.py --track t1 --model meta-llama/Llama-3.1-8B-Instruct
 python run_baseline.py --track t3 --t3-target ja --instruction target_native
-python run_baseline.py --track bonus                 # refusal track, uses the refusal instruction
-python run_baseline.py --track t1 --dry-run          # list pairs, no model
+python run_baseline.py --track bonus  (refusal track, uses the refusal instruction)
+python run_baseline.py --track t1 --dry-run  (list pairs, no model)
 """
 
 import argparse
@@ -28,7 +27,6 @@ def build_prompts(questions: list, src: str, tgt: str, mode: str) -> list:
 
 
 def generate(model, prompts: list, params) -> list:
-    """vLLM batched chat generation."""
     msgs = [[{"role": "user", "content": p}] for p in prompts]
     return [o.outputs[0].text.strip() for o in model.chat(msgs, sampling_params=params)]
 

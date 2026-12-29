@@ -29,7 +29,6 @@ def read_json(path: Path):
 
 
 def load_questions(questions_dir: Path, codes: list, k: int = None) -> dict:
-    """Load {code: [question, ...]} from <dir>/<code>.txt."""
     out = {}
     for code in codes:
         path = questions_dir / f"{code}.txt"

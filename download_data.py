@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Build the CLaS shared-task pilot data.
 
 train/      FLORES-200 dev+devtest per language (2009 sentences), for
@@ -23,9 +22,6 @@ CLAS_RAW = "https://raw.githubusercontent.com/d-gurgurov/CLaS-Bench/main/CLaS-Be
 _TABLE = {}
 
 
-# --------------------------------------------------------------------------- #
-# train: FLORES-200
-# --------------------------------------------------------------------------- #
 def fetch_flores(code: str, splits: list, dataset: str) -> list:
     from datasets import load_dataset
 
@@ -51,9 +47,6 @@ def fetch_flores(code: str, splits: list, dataset: str) -> list:
     raise RuntimeError("; ".join(errors))
 
 
-# --------------------------------------------------------------------------- #
-# validation: CLaS-Bench questions
-# --------------------------------------------------------------------------- #
 def fetch_clas_hf(code: str, repo: str) -> list:
     from datasets import load_dataset
 
@@ -107,7 +100,6 @@ def fetch_clas(code: str, source: str, repo: str, local_dir: Path) -> list:
     raise RuntimeError("; ".join(errors))
 
 
-# --------------------------------------------------------------------------- #
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", type=Path, default=Path("data"))

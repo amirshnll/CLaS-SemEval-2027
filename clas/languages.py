@@ -3,11 +3,11 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Lang:
-    code: str  # ISO 639-1
+    code: str
     name: str 
     flores: str 
     joshi: int 
-    instruction: str  # "Respond in X." written in that language
+    instruction: str
 
 REGISTRY = {l.code: l for l in [
     Lang("ar", "Arabic",     "arb_Arab", 5, "أجب بالعربية."),
@@ -49,7 +49,6 @@ FLORES_PLUS_OVERRIDES = {
 
 
 def flores_config(code: str, dataset: str) -> str:
-    """FLORES config name for a language under a given HF dataset."""
     f = REGISTRY[code].flores
     return FLORES_PLUS_OVERRIDES.get(f, f) if "flores_plus" in dataset else f
 
@@ -57,7 +56,6 @@ CLAS_CODE_OVERRIDES = {"cs": "cz"}
 
 
 def clas_codes(code: str) -> list:
-    """Identifiers to try when looking a language up in CLaS-Bench."""
     return list(dict.fromkeys([code, CLAS_CODE_OVERRIDES.get(code, code)]))
 
 HIGH = ["ar", "de", "en", "es", "fr", "ja", "zh", "ru", "hi", "ko"]
@@ -65,14 +63,13 @@ LOW = ["cs", "el", "fa", "vi", "uk", "mt", "no", "sw", "th", "tr"]
 
 SPARE = [c for c in ALL if c not in HIGH + LOW]
 
-TRACK_LANGS = HIGH + LOW  # T3 sources
-T3_TARGETS = ["ja", "de", "ru"]  # participants pick one
+TRACK_LANGS = HIGH + LOW
+T3_TARGETS = ["ja", "de", "ru"]
 
-# FLORES-200 codes the LID classifier may emit for a registry language.
 LID_ALIASES = {
     "zho_Hant": "zh", "yue_Hant": "zh", "cmn_Hans": "zh", "cmn_Hant": "zh",
-    "fas_Arab": "fa", "prs_Arab": "fa",  # Persian / Dari
-    "nno_Latn": "no",                     # Norwegian Nynorsk
+    "fas_Arab": "fa", "prs_Arab": "fa",
+    "nno_Latn": "no",
     "arz_Arab": "ar", "ary_Arab": "ar", "acm_Arab": "ar",
     "apc_Arab": "ar", "ars_Arab": "ar", "aeb_Arab": "ar",
 }
@@ -82,18 +79,10 @@ def get(code: str) -> Lang:
 
 
 def flores_to_code() -> dict:
-    """Map FLORES-200 labels (as emitted by fastText LID) to registry codes."""
     return {**{l.flores: l.code for l in REGISTRY.values()}, **LID_ALIASES}
 
 
 def pairs(track: str, t3_target: str = "ja") -> list:
-    """Return the (source, target) pairs evaluated for a given track.
-
-    T1: HIGH -> HIGH, cross-lingual only
-    T2: HIGH -> LOW, cross-lingual only
-    T3: every track language -> one selected target
-    Bonus (refusal): HIGH -> HIGH, including same-language pairs
-    """
     track = track.lower()
     if track == "t1":
         return [(s, t) for s in HIGH for t in HIGH if s != t]
