@@ -27,6 +27,7 @@ def test_direction_pack_recovers_all_active_coordinates(tmp_path: Path) -> None:
     Directions(p, atlas).save(path, Model.LLAMA, (16, 18, 20))
     d = Directions.load(path, Model.LLAMA, torch.device("cpu"))
     assert d.atlas == atlas
+    assert torch.equal(d.profiles.residual, p.residual)
     assert torch.equal(
         d.profiles.residual[:, [16, 18, 20]], p.residual[:, [16, 18, 20]]
     )

@@ -83,7 +83,7 @@ class Directions:
             "channels": json.dumps(asdict(self.atlas)["channels"], allow_nan=False),
         }
         weights = {
-            "residual": p.residual[:, layers],
+            "residual": p.residual,
             "boundary": p.boundary[:, layers],
             "gates": p.gates[coordinates],
             "rates": p.rates[coordinates],
@@ -124,7 +124,7 @@ class Directions:
 
         return cls(
             Profiles(
-                codes, expand("residual"), gates, rates, expand("boundary"), counts
+                codes, weights["residual"], gates, rates, expand("boundary"), counts
             ),
             atlas,
         )
