@@ -4,7 +4,7 @@ from steering.echo_control import EchoControl
 from steering.recurrence import Recurrence
 
 
-def test_persistent_repetition_releases_quickly_after_novel_tokens() -> None:
+def test_persistent_repetition_survives_a_brief_interruption_then_recovers() -> None:
     h = Recurrence(2, torch.device("cpu"), set())
     ctrl = EchoControl.build(
         0, torch.tensor([0.0, 1.0]), torch.tensor([[1.0, 0.0], [1.0, 0.0]]), [0.8, 0.8]
@@ -14,6 +14,10 @@ def test_persistent_repetition_releases_quickly_after_novel_tokens() -> None:
         strength = ctrl.observe(h)
     assert strength.tolist() == [1.0, 1.0]
     for i in range(16):
+        h.observe(torch.tensor([160 + i, (160 + i) % 7]))
+        strength = ctrl.observe(h)
+    assert 0.45 < strength[0] < 0.6
+    for i in range(16, 40):
         h.observe(torch.tensor([160 + i, (160 + i) % 7]))
         strength = ctrl.observe(h)
     assert strength.tolist() == [0.0, 1.0]

@@ -65,7 +65,7 @@ class EchoControl:
             )
             repeated = spans[:, :-1].eq(spans[:, -1:]).all(2).any(1)
             signal = (history.active & repeated).float()
-            self.pressure.lerp_(signal, 0.15 - 0.0875 * signal)
+            self.pressure.lerp_(signal, 0.0625)
         strength = ((self.pressure - 0.1) / 0.5).clamp(0, 1)
         return torch.where(
             history.active & (history.step > self.opening), strength, 0.0
