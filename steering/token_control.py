@@ -9,6 +9,19 @@ from steering.recurrence import Recurrence
 
 
 @dataclass(frozen=True)
+class Envelope:
+    prompt: float = 1.0
+    opening: float = 1.0
+    sustain: float = 1.0
+
+    def __post_init__(self) -> None:
+        if not all(
+            0 <= value <= 2 for value in (self.prompt, self.opening, self.sustain)
+        ):
+            raise ValueError("Invalid steering multiplier")
+
+
+@dataclass(frozen=True)
 class TokenControl:
     relaxation: Tensor
     rescue: Tensor
@@ -16,6 +29,7 @@ class TokenControl:
     total: Tensor
     taper: Tensor | None
     scale: Tensor | None = None
+    envelope: Tensor | None = None
 
     @classmethod
     def build(
@@ -25,9 +39,12 @@ class TokenControl:
         *,
         taper: list[bool] | None = None,
         scale: Tensor | None = None,
+        envelopes: list[Envelope] | None = None,
     ) -> "TokenControl":
         if taper is not None and len(taper) != len(estimates):
             raise ValueError("Expected one taper setting per question")
+        if envelopes is not None and len(envelopes) != len(estimates):
+            raise ValueError("Expected one steering schedule per question")
         risk = torch.tensor(
             [
                 0.5 * (1 - e.fluency) + 0.3 * e.repetition + 0.2 * (1 - e.relevance)
@@ -49,6 +66,9 @@ class TokenControl:
             if taper is not None
             else None,
             scale,
+            risk.new_tensor([(e.prompt, e.opening, e.sustain) for e in envelopes])
+            if envelopes is not None
+            else None,
         )
 
     def fork(self, rows: Tensor) -> "TokenControl":
@@ -60,7 +80,20 @@ class TokenControl:
             torch.zeros_like(light),
             self.taper.index_select(0, rows) if self.taper is not None else None,
             self.scale.index_select(0, rows) if self.scale is not None else None,
+            self.envelope.index_select(0, rows) if self.envelope is not None else None,
         )
+
+    def scheduled(self, history: Recurrence, base: Tensor) -> Tensor:
+        if self.envelope is None:
+            return base
+        prompt, opening, sustain = self.envelope.unbind(1)
+        if not history.step:
+            return base * prompt
+        if history.step <= 8:
+            return torch.where(history.active, base * opening, 0.0)
+        if history.step >= 24:
+            return base * sustain
+        return base * torch.lerp(opening, sustain, (history.step - 8) / 16)
 
     def adjust(
         self, history: Recurrence, states: Tensor, update: Tensor, base: Tensor
@@ -71,6 +104,7 @@ class TokenControl:
             or update.shape != (len(states), states.size(-1))
         ):
             raise ValueError("Incompatible token feedback batch")
+        base = self.scheduled(history, base)
         if history.step <= 8:
             return base
         active = history.active & update.ne(0).any(1) & base.gt(0)

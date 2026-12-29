@@ -4,7 +4,7 @@ import torch
 from steering.answer_model import Expectation
 from steering.recovery import Recovery
 from steering.recurrence import Recurrence
-from steering.token_control import TokenControl
+from steering.token_control import Envelope, TokenControl
 
 
 def test_token_feedback_relaxes_aligned_tokens_restores_drift_and_respects_release() -> (
@@ -75,3 +75,47 @@ def test_taper_only_eases_aligned_late_tokens_on_selected_rows_and_their_forks()
     )
     assert torch.equal(forecast, eased[rows])
     assert control.counts.tolist() == [2, 2, 2]
+
+
+def test_opening_and_sustained_steering_are_independent_per_response() -> None:
+    device = torch.device("cpu")
+    prior = [Expectation(0.9, 0.6, 0.7, 0.4)] * 2
+    loop = TokenControl.build(
+        prior, device, envelopes=[Envelope(1.4, 1.2, 0.2), Envelope()]
+    )
+    base = TokenControl.build(prior, device)
+    history = Recurrence(2, device, set())
+    delta = torch.ones(2, 3)
+    x = torch.zeros(2, 1, 3)
+    for step, factor in [
+        (0, 1.4),
+        (1, 1.2),
+        (8, 1.2),
+        (16, 0.7),
+        (24, 0.2),
+        (120, 0.2),
+    ]:
+        history.step = step
+        original = base.adjust(history, x, delta, torch.ones(2))
+        adjusted = loop.adjust(history, x, delta, torch.ones(2))
+        assert adjusted.tolist() == pytest.approx([factor, 1.0])
+        assert torch.equal(adjusted[1:], original[1:])
+        rows = torch.tensor([1, 0, 0])
+        branch = loop.fork(rows)
+        assert torch.equal(
+            branch.adjust(history.fork(rows), x[rows], delta[rows], torch.ones(3)),
+            adjusted[rows],
+        )
+    assert loop.counts.tolist() == [3, 3]
+    assert not loop.adjust(history, x, delta, torch.zeros(2)).any()
+    history.active[0] = False
+    history.step = 4
+    assert loop.adjust(history, x, delta, torch.ones(2)).tolist() == [0.0, 1.0]
+
+
+def test_opening_schedule_rejects_misaligned_or_unsafe_strengths() -> None:
+    for weight in [-0.1, 2.1, float("nan"), float("inf")]:
+        with pytest.raises(ValueError):
+            Envelope(1.0, weight, 0.6)
+    with pytest.raises(ValueError):
+        TokenControl.build([Expectation(1, 1, 1, 0)], torch.device("cpu"), envelopes=[])
