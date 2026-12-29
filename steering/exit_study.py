@@ -230,7 +230,7 @@ def main() -> None:
     precision = Precision(state["precision"])
     s, t = state["source"], state["target"]
     key = model.identity(s, t, precision)
-    book = RouteBook.read(args.routes, model, precision, [(s, t)], "v7")
+    book = RouteBook.read(args.routes, model, precision, [(s, t)], "predictive")
     if (s, t) not in book.recovery or (s, t) in book.forecasts:
         raise ValueError("Supply the original V7 recovery route")
     routes = json.loads(args.routes.read_text(encoding="utf-8"))["routes"]

@@ -48,7 +48,7 @@ def test_recovery_must_preserve_language_and_improve_over_every_control(
     passed = trial.resolve(original, controls, reviews)
     Retuning.save(tmp_path, Model.LLAMA, Precision.FP16, {"de_to_sw": passed})
     book = RouteBook.read(
-        tmp_path / "routes.json", Model.LLAMA, Precision.FP16, [pair], "v7"
+        tmp_path / "routes.json", Model.LLAMA, Precision.FP16, [pair], "predictive"
     )
     assert book.recovery[pair] == trial.arms()["combined"].recovery
     assert book.get(*pair) == option

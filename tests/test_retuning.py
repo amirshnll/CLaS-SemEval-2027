@@ -125,10 +125,18 @@ def test_selects_only_after_fresh_confirmation_and_loads_the_route(
     assert run.evaluate.call_args_list[1].args == (questions.confirm, [old, good], 1024)
     Retuning.save(tmp_path, Model.AYA, Precision.FP16, {"es_to_cs": result})
     routes = RouteBook.read(
-        tmp_path / "routes.json", Model.AYA, Precision.FP16, [("es", "cs")], "v7"
+        tmp_path / "routes.json",
+        Model.AYA,
+        Precision.FP16,
+        [("es", "cs")],
+        "predictive",
     )
     assert routes.get("es", "cs") == good
     with pytest.raises(ValueError):
         RouteBook.read(
-            tmp_path / "routes.json", Model.AYA, Precision.FP16, [("es", "cs")], "v6"
+            tmp_path / "routes.json",
+            Model.AYA,
+            Precision.FP16,
+            [("es", "cs")],
+            "routed",
         )

@@ -23,7 +23,7 @@ def test_generation_resume_checks_output_and_all_input_versions(tmp_path: Path) 
     queries = ["How?", "When?"]
     assert not shelf.finished(key, "run1")
     shelf.publish(
-        key, "v6", Track("t3", "ja"), queries, ["答え", "明日"], "run1", [1.0, 0.75]
+        key, "routed", Track("t3", "ja"), queries, ["答え", "明日"], "run1", [1.0, 0.75]
     )
     assert shelf.finished(key, "run1")
     path = tmp_path / "answers/en_to_ja.json"
@@ -98,7 +98,7 @@ def test_campaign_records_each_feedback_window_in_question_order(
         Mock(),
         "profile",
         plans,
-        "v7",
+        "predictive",
         routes,
         None,
         archive,
@@ -136,7 +136,7 @@ def test_incomplete_feedback_cannot_be_published(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         archive.publish(
             key,
-            "v7",
+            "predictive",
             Track("t3"),
             ["a", "b"],
             ["あ", "い"],
@@ -163,7 +163,7 @@ def test_recovery_routes_require_compatible_and_unambiguous_parameters(
     def load() -> RouteBook:
         Retuning.save(tmp_path, Model.LLAMA, Precision.FP16, {"de_to_sw": record})
         return RouteBook.read(
-            tmp_path / "routes.json", Model.LLAMA, Precision.FP16, [pair], "v7"
+            tmp_path / "routes.json", Model.LLAMA, Precision.FP16, [pair], "predictive"
         )
 
     assert load().recovery == {pair: settings}
@@ -205,7 +205,7 @@ def test_campaign_recovery_is_auditable_and_does_not_change_the_submission_schem
         Mock(),
         "profile",
         plans,
-        "v7",
+        "predictive",
         routes,
         None,
         archive,

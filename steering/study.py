@@ -313,7 +313,7 @@ def main() -> None:
     routes: dict[str, dict[str, object]] = {}
     if args.selected is not None:
         chosen = RouteBook.read(
-            args.selected, model, args.precision, [(source, target)], "v7"
+            args.selected, model, args.precision, [(source, target)], "predictive"
         )
         if chosen.feedback or chosen.recovery:
             raise ValueError("Choose a route before fitting feedback")

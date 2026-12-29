@@ -150,7 +150,7 @@ class Retuning:
         info = {
             "model": model.value,
             "revision": model.revision,
-            "method": "v7",
+            "method": "predictive",
             "routes": routes,
             "policy": asdict(Reselection()),
         }

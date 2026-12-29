@@ -37,7 +37,9 @@ def test_plan_round_trip_checks_the_training_population_and_treatment(
     data = plan.route()
     Retuning.save(tmp_path, Model.LLAMA, Precision.FP16, {key.pair: data})
     path = tmp_path / "routes.json"
-    routes = RouteBook.read(path, Model.LLAMA, Precision.FP16, [("de", "sw")], "v7")
+    routes = RouteBook.read(
+        path, Model.LLAMA, Precision.FP16, [("de", "sw")], "predictive"
+    )
     loaded = routes.impacts["de", "sw"]
     assert loaded == plan
     assert loaded.build(torch.device("cpu"), ["fresh"]).questions == tuple(
@@ -54,7 +56,9 @@ def test_plan_round_trip_checks_the_training_population_and_treatment(
         document["routes"][key.pair] = data | {field: value}
         path.write_text(json.dumps(document))
         with pytest.raises(ValueError):
-            RouteBook.read(path, Model.LLAMA, Precision.FP16, [("de", "sw")], "v7")
+            RouteBook.read(
+                path, Model.LLAMA, Precision.FP16, [("de", "sw")], "predictive"
+            )
     with pytest.raises(ValueError):
         replace(plan, questions=plan.questions[1:])
     with pytest.raises(ValueError):
@@ -89,7 +93,7 @@ def test_campaign_checks_leakage_before_generation_and_reports_each_decision(
         profiles,
         "v",
         plans,
-        "v7",
+        "predictive",
         routes,
         None,
         Archive(tmp_path / "answers", tmp_path / "receipts"),

@@ -78,12 +78,16 @@ class Archive:
             or recurrences is not None
             and (len(recurrences) != len(questions) or readings is not None)
             or exits is not None
-            and (len(exits) != len(questions) or recovery is None or method != "v7")
+            and (
+                len(exits) != len(questions)
+                or recovery is None
+                or method != "predictive"
+            )
             or impacts is not None
             and (
                 len(impacts) != len(questions)
                 or recovery is None
-                or method != "v7"
+                or method != "predictive"
                 or exits is not None
             )
             or not questions
@@ -171,10 +175,10 @@ class RouteBook:
         model: Model,
         precision: Precision,
         pairs: list[Pair],
-        method: str = "v6",
+        method: str = "routed",
     ) -> "RouteBook":
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data.get("method", "v6") != method:
+        if data.get("method", "routed") != method:
             raise ValueError("Wrong method for these routes")
         settings = json.loads(path.with_name("run.json").read_text(encoding="utf-8"))
         if (data["model"], data["revision"], settings["precision"]) != (
@@ -195,7 +199,7 @@ class RouteBook:
             options[s, t] = Option(**data["routes"][k]["option"])
             config = data["routes"][k].get("recovery")
             if config is not None:
-                if method != "v7" or set(config) - {
+                if method != "predictive" or set(config) - {
                     "stable",
                     "escape",
                     "patience",
@@ -210,12 +214,12 @@ class RouteBook:
                 recovery[s, t] = Recovery(**config)
             impact = data["routes"][k].get("impact")
             if impact is not None:
-                if method != "v7" or not isinstance(impact, dict):
+                if method != "predictive" or not isinstance(impact, dict):
                     raise ValueError("Invalid impact configuration")
                 impacts[s, t] = ImpactPlan.read(impact, model.identity(s, t, precision))
             forecast = data["routes"][k].get("exit")
             if forecast is not None:
-                if method != "v7" or not isinstance(forecast, dict):
+                if method != "predictive" or not isinstance(forecast, dict):
                     raise ValueError("Invalid V7 exit configuration")
                 forecasts[s, t] = Forecast.read(
                     forecast, model.identity(s, t, precision)
@@ -223,7 +227,7 @@ class RouteBook:
             policy = data["routes"][k].get("feedback")
             if policy is not None:
                 fixed = DiffMean.for_model(model)
-                if method != "v7" or options[s, t] != Option(
+                if method != "predictive" or options[s, t] != Option(
                     "fixed", fixed.layer, fixed.strength
                 ):
                     raise ValueError(
@@ -317,7 +321,11 @@ class Campaign:
         if self.routes is not None:
             impact = self.routes.impacts.get((key.source, key.target))
             if impact is not None:
-                if key != impact.identity or self.method != "v7" or self.limit != 1024:
+                if (
+                    key != impact.identity
+                    or self.method != "predictive"
+                    or self.limit != 1024
+                ):
                     raise ValueError(
                         "Impact estimation requires the calibrated generation settings"
                     )
@@ -333,7 +341,7 @@ class Campaign:
                     )
             forecast = self.routes.forecasts.get((key.source, key.target))
             if forecast is not None:
-                if key != forecast.identity or self.method != "v7":
+                if key != forecast.identity or self.method != "predictive":
                     raise ValueError("Incompatible forecast")
                 probe = forecast.build(
                     self.runtime.device, len(self.runtime.tokenizer), questions
@@ -492,7 +500,7 @@ def main() -> None:
     parser.add_argument("--model", required=True, type=Model)
     parser.add_argument("--precision", type=Precision, default=Precision.BF16)
     parser.add_argument(
-        "--method", required=True, choices=["v6", "v7", "diffmean", "lape"]
+        "--method", required=True, choices=["routed", "predictive", "diffmean", "lape"]
     )
     parser.add_argument("--profiles", required=True, type=Path)
     parser.add_argument("--plans", type=Path, default=Path("plans"))
@@ -515,7 +523,9 @@ def main() -> None:
         for p in suite.pairs()
         if args.source in (None, p[0]) and args.target in (None, p[1])
     ]
-    if not pairs or (args.method in {"v6", "v7"}) != (args.routes is not None):
+    if not pairs or (args.method in {"routed", "predictive"}) != (
+        args.routes is not None
+    ):
         raise ValueError("Check language selection and supply routes only for V6 or V7")
     Settings(
         model, args.precision, Campaign.track(suite, pairs[0]), args.batch
@@ -528,7 +538,7 @@ def main() -> None:
         runtime = Runtime.load(model.value, model.revision, args.precision, device)
         routes = None
         reference: DiffMean | Lape | None = None
-        if args.method in {"v6", "v7"}:
+        if args.method in {"routed", "predictive"}:
             routes = RouteBook.read(
                 args.routes, model, args.precision, pairs, args.method
             )

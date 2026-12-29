@@ -58,7 +58,7 @@ def book(path: Path, floor: float = 0.4, /, **updates: object) -> RouteBook:
     }
     Retuning.save(path, Model.LLAMA, Precision.FP16, {key.pair: route})
     return RouteBook.read(
-        path / "routes.json", Model.LLAMA, Precision.FP16, [pair], "v7"
+        path / "routes.json", Model.LLAMA, Precision.FP16, [pair], "predictive"
     )
 
 
@@ -102,7 +102,7 @@ def test_horizon_routes_require_cues_and_accept_a_base_plan(tmp_path: Path) -> N
     }
     route["exit"]["policy"] = policy
     path.write_text(json.dumps(data))
-    routes = RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "v7")
+    routes = RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "predictive")
     assert routes.forecasts[pair].policy.horizon == 8
     assert ExitPolicy().horizon == 1
     for width in [True, 0, 2, 5, 8.5, 17]:
@@ -169,7 +169,7 @@ def test_exit_trace_follows_batch_order_and_only_enters_receipts(
         Mock(),
         "profile",
         plans,
-        "v7",
+        "predictive",
         book(tmp_path),
         None,
         archive,
@@ -217,7 +217,7 @@ def test_incomplete_exit_trace_cannot_be_published(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         archive.publish(
             key,
-            "v7",
+            "predictive",
             Track("t2"),
             ["eins"],
             ["jibu"],

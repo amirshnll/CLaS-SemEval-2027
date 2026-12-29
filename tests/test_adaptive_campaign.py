@@ -61,7 +61,7 @@ def test_campaign_reuses_predictors_checks_overlap_and_preserves_input_order(
         Mock(),
         "v",
         Mock(),
-        "v7",
+        "predictive",
         routes,
         None,
         Archive(tmp_path / "answers", tmp_path / "receipts"),

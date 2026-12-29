@@ -48,14 +48,14 @@ def test_promotion_requires_improvement_over_both_competitors(tmp_path: Path) ->
     Retuning.save(tmp_path, Model.LLAMA, Precision.FP16, {"de_to_sw": passed})
     path = tmp_path / "routes.json"
     pair = ("de", "sw")
-    book = RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "v7")
+    book = RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "predictive")
     assert book.get(*pair) == Option("fixed", 20, 5.0)
     assert book.feedback[pair] == learned.export()
     data = json.loads(path.read_text())
     data["routes"]["de_to_sw"]["option"] = asdict(old)
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError):
-        RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "v7")
+        RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "predictive")
 
 
 def test_outcome_targets_keep_semantic_and_repetition_costs_separate() -> None:

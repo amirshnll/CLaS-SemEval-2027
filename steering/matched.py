@@ -131,7 +131,7 @@ class Matched:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--original", required=True, type=Path)
-    parser.add_argument("--v6", required=True, type=Path)
+    parser.add_argument("--routed", required=True, type=Path)
     parser.add_argument("--diffmean", required=True, type=Path)
     parser.add_argument("--lape", required=True, type=Path)
     parser.add_argument("--target", default="ja", choices=["ja", "de", "ru"])
@@ -144,7 +144,7 @@ def main() -> None:
             ("diffmean", args.diffmean),
             ("lape", args.lape),
         ):
-            result = Matched.read(path, args.v6, args.target).report()
+            result = Matched.read(path, args.routed, args.target).report()
             comparisons[method] = result
             print(method, result["change"], flush=True)
         (args.out / "comparisons.json").write_text(
