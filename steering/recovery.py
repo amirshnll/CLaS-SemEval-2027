@@ -126,6 +126,20 @@ class Generation:
     events: list[list[int]]
 
 
+class StepScale:
+    def __init__(self, policy: "Recovery", history: Recurrence) -> None:
+        self.policy = policy
+        self.history = history
+        self.step = -1
+        self.value: Tensor | None = None
+
+    def read(self) -> Tensor:
+        if self.step != self.history.step or self.value is None:
+            self.value = self.policy.scale(self.history)
+            self.step = self.history.step
+        return self.value
+
+
 @dataclass(frozen=True)
 class Recovery:
     sustain: float = 1.0
@@ -192,11 +206,22 @@ class Recovery:
         update: Tensor,
         controller: ExitController | None = None,
         feedback: TokenControl | None = None,
+        *,
+        shared: StepScale | None = None,
     ) -> Iterator[None]:
+        if shared is not None and (
+            controller is not None
+            or shared.history is not history
+            or shared.policy is not self
+        ):
+            raise ValueError(
+                "Shared scaling requires one policy and its active history"
+            )
+
         def edit(
             module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor
         ) -> Tensor:
-            scale = self.scale(history, controller)
+            scale = self.scale(history, controller) if shared is None else shared.read()
             if feedback is not None:
                 scale = feedback.adjust(history, output, update, scale)
             change = (scale[:, None] * update)[:, None]
@@ -324,6 +349,7 @@ class Recovery:
                         * correction.difference(option.layer)
                         * option.strength
                     )
+                shared = StepScale(self, history) if len(updates) > 1 else None
                 for index, update in updates.items():
                     stack.enter_context(
                         self.stream(
@@ -332,6 +358,7 @@ class Recovery:
                             update,
                             controller,
                             feedback,
+                            shared=shared,
                         )
                     )
             else:
@@ -416,6 +443,9 @@ class Continuation:
             feedback = self.feedback.fork(rows) if self.feedback is not None else None
             if self.neurons is not None:
                 stack.enter_context(self.neurons.attach(decoder, history, rows))
+            shared = (
+                StepScale(self.recovery, history) if len(self.updates) > 1 else None
+            )
             for layer, update in self.updates.items():
                 stack.enter_context(
                     self.recovery.stream(
@@ -423,6 +453,7 @@ class Continuation:
                         history,
                         update.index_select(0, rows),
                         feedback=feedback,
+                        shared=shared,
                     )
                 )
             if self.memory is not None:
