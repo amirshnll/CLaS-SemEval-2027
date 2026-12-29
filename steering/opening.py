@@ -60,7 +60,7 @@ class Opening:
 @dataclass(frozen=True)
 class BoundaryPolicy:
     target: str
-    width: ClassVar[int] = 64
+    width: ClassVar[int] = 128
     envelope: ClassVar[Envelope] = Envelope(opening=0.8, sustain=0.2, context=0.0)
 
     @property

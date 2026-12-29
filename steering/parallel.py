@@ -1,10 +1,12 @@
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from functools import cached_property
 
 import torch
 from torch import Tensor
 
-from steering.answer_model import AnswerModel
+from steering.adaptive import Option
+from steering.answer_model import AnswerModel, Expectation
 from steering.channels import Atlas
 from steering.competition import Corpus, Model
 from steering.decoder import Runtime
@@ -17,14 +19,16 @@ from steering.language import Detector
 from steering.meaning import Encoder
 from steering.moments import Profiles
 from steering.neurons import NeuronSteering
-from steering.portfolio import Portfolio, Prompt
+from steering.opening import BoundaryPolicy, Opening
+from steering.phrase_guard import PhraseGuard
+from steering.portfolio import Decision, Portfolio, Prompt
 from steering.recovery import Recovery
 from steering.recurrence import Recurrence
 from steering.regulation import Regulator
 from steering.routing import Pair
 from steering.semantic_memory import SemanticMemory
 from steering.semantic_policy import SemanticPolicy
-from steering.token_control import TokenControl
+from steering.token_control import Envelope, TokenControl
 
 
 @dataclass(frozen=True)
@@ -59,6 +63,45 @@ class EncodingWork:
     encoded: int
     reused: int
     inactive: int
+
+    def include(
+        self, work: "EncodingWork | None", extra: int = 0, reused: int = 0
+    ) -> "EncodingWork":
+        if work is None:
+            raise ValueError("Missing decoding workload")
+        return EncodingWork(
+            self.questions + work.questions,
+            self.encoded + work.encoded + extra,
+            self.reused + work.reused + reused,
+            self.inactive + work.inactive,
+        )
+
+
+@dataclass(frozen=True)
+class BatchPlan:
+    prompts: list[Prompt]
+    vectors: Tensor
+    decisions: list[Decision]
+    forecasts: list[Expectation]
+    boundary: list[bool]
+
+    @property
+    def options(self) -> list[Option]:
+        return [
+            BoundaryPolicy(q.target).option if use else d.option
+            for q, d, use in zip(
+                self.prompts, self.decisions, self.boundary, strict=True
+            )
+        ]
+
+    def alternatives(self, rows: list[int]) -> "BatchPlan":
+        return BatchPlan(
+            [self.prompts[i] for i in rows],
+            self.vectors[rows],
+            [self.decisions[i] for i in rows],
+            [self.forecasts[i] for i in rows],
+            [True] * len(rows),
+        )
 
 
 @dataclass(frozen=True)
@@ -99,6 +142,29 @@ class Parallel:
     taper_layers: frozenset[int] = frozenset()
     fluency: bool = False
     atlas: Atlas | None = None
+    boundary: bool = False
+
+    def __post_init__(self) -> None:
+        if self.boundary and (
+            self.portfolio.model != Model.LLAMA
+            or not self.fluency
+            or self.atlas is None
+            or self.predictor is None
+        ):
+            raise ValueError(
+                "Boundary steering requires self-correcting Llama fluency control"
+            )
+
+    @cached_property
+    def word_guard(self) -> PhraseGuard:
+        return PhraseGuard.llama(
+            self.runtime.tokenizer.get_vocab(),
+            int(self.runtime.decoder.model.config.vocab_size),
+            self.runtime.device,
+            [True],
+            span=7,
+            strength=0.32,
+        )
 
     def embeddings(self, texts: list[str]) -> tuple[Tensor, int]:
         if self.atlas is None:
@@ -131,8 +197,59 @@ class Parallel:
             if self.predictor is not None
             else []
         )
+        plan = BatchPlan(prompts, vectors, decisions, forecasts, [False] * len(prompts))
+        work = EncodingWork(encoded, 0, 0, 0)
+        width = min(BoundaryPolicy.width, limit // 2)
+        baseline: list[Opening] = []
+        alternatives: dict[int, Opening] = {}
+        if self.boundary and width >= 32:
+            baseline, work = self._preview(plan, width, work)
+            policies = [BoundaryPolicy(q.target) for q in prompts]
+            rows = [
+                i for i, policy in enumerate(policies) if policy.review(baseline[i])
+            ]
+            if rows:
+                candidates, work = self._preview(plan.alternatives(rows), width, work)
+                alternatives = dict(zip(rows, candidates, strict=True))
+                plan = replace(
+                    plan,
+                    boundary=[
+                        i in alternatives
+                        and policy.prefer(baseline[i], alternatives[i])
+                        for i, policy in enumerate(policies)
+                    ],
+                )
+        result = self._decode(plan, limit)
+        if self.boundary:
+            for i, trace in enumerate(result.traces):
+                trace.update(
+                    boundary_applied=plan.boundary[i],
+                    initial_option=decisions[i].option.name,
+                    preview_tokens=width if baseline else 0,
+                    opening=asdict(baseline[i]) if baseline else None,
+                    alternative=asdict(alternatives[i]) if i in alternatives else None,
+                    envelope=asdict(
+                        BoundaryPolicy.envelope if plan.boundary[i] else Envelope()
+                    ),
+                )
+        return replace(result, work=work.include(result.work))
+
+    def _preview(
+        self, plan: BatchPlan, limit: int, work: EncodingWork
+    ) -> tuple[list[Opening], EncodingWork]:
+        run = self._decode(plan, limit)
+        answers, encoded = self.embeddings(run.answers)
+        readings = Opening.measure(
+            plan.prompts, run.answers, plan.vectors, answers, self.detector
+        )
+        return readings, work.include(run.work, encoded, len(run.answers) - encoded)
+
+    def _decode(self, plan: BatchPlan, limit: int) -> Responses:
+        prompts, vectors, forecasts = plan.prompts, plan.vectors, plan.forecasts
+        texts = [q.text for q in prompts]
+        options = plan.options
         taper = (
-            [d.option.layer in self.taper_layers for d in decisions]
+            [o.layer in self.taper_layers for o in options]
             if self.taper_layers
             else None
         )
@@ -142,20 +259,39 @@ class Parallel:
         if self.atlas is not None:
             loop = Regulator(targets, vectors, forecasts, self.detector)
             neurons = NeuronSteering(self.atlas, self.profiles, loop)
+        batch = self.runtime.encode(texts)
+        if batch.content is None:
+            raise ValueError("Missing chat spans")
+        envelopes = (
+            [BoundaryPolicy.envelope if use else Envelope() for use in plan.boundary]
+            if any(plan.boundary)
+            else None
+        )
+        guarded = [
+            use and q.target == "sw"
+            for q, use in zip(prompts, plan.boundary, strict=True)
+        ]
+        phrases = (
+            replace(
+                self.word_guard,
+                enabled=torch.tensor(guarded, device=self.runtime.device),
+            )
+            if any(guarded)
+            else None
+        )
         feedback = (
             TokenControl.build(
                 forecasts,
                 self.runtime.device,
                 taper=taper,
                 scale=loop.scale if loop else None,
+                envelopes=envelopes,
+                content=batch.content,
             )
             if forecasts
             else None
         )
-        choices = [Choice(d.option, ()) for d in decisions]
-        batch = self.runtime.encode(texts)
-        if batch.content is None:
-            raise ValueError("Missing chat spans")
+        choices = [Choice(option, ()) for option in options]
         memory = SemanticMemory(
             self.runtime,
             self.encoder,
@@ -187,6 +323,7 @@ class Parallel:
             choices=gate.options,
             feedback=feedback,
             neurons=neurons,
+            phrases=phrases,
         )
         traces = gate.receipts()
         if neurons is not None and loop is not None:
@@ -220,7 +357,7 @@ class Parallel:
                 for trace, enabled in zip(traces, taper, strict=True):
                     trace["taper"] = enabled
         for row, d, q, gain, events in zip(
-            traces, decisions, prompts, run.gains.tolist(), run.events, strict=True
+            traces, plan.decisions, prompts, run.gains.tolist(), run.events, strict=True
         ):
             row.update(
                 source=q.source,
@@ -230,5 +367,11 @@ class Parallel:
                 scores=d.scores,
                 candidates=[o.name for o in self.portfolio.options],
             )
-        work = EncodingWork(encoded, memory.encoded, memory.reused, memory.inactive)
+        if phrases is not None:
+            for trace, enabled in zip(traces, guarded, strict=True):
+                if enabled:
+                    trace.update(
+                        phrase_span=phrases.span, phrase_strength=phrases.strength
+                    )
+        work = EncodingWork(0, memory.encoded, memory.reused, memory.inactive)
         return Responses(self.runtime.decode(run.tokens), traces, run.tokens, work)
