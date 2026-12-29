@@ -26,7 +26,9 @@ class TestNvidia:
             "0",
             "0x0000000000000000",
         ]
-        parsed = Nvidia.parse(",".join(row) + "\n" + ",".join(["1", "41", *row[2:]]))
+        parsed = Nvidia.parse(
+            ",".join(row) + "\n" + ",".join(["1", "41", *row[2:]])
+        )
         assert parsed["gpu0.utilization_pct"] == 80
         assert parsed["gpu1.temperature_c"] == 41
         assert parsed["gpu1.power_w"] == 40.5

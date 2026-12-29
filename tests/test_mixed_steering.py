@@ -10,7 +10,9 @@ from steering.recovery import Recovery
 from tests.models import TestModels
 
 
-def test_mixed_interventions_match_their_separate_layers_and_strengths() -> None:
+def test_mixed_interventions_match_their_separate_layers_and_strengths() -> (
+    None
+):
     torch.manual_seed(77)
     decoder = TestModels.decoder("llama", 64)
     assert decoder.model.generation_config is not None
@@ -22,7 +24,10 @@ def test_mixed_interventions_match_their_separate_layers_and_strengths() -> None
     correction.difference.side_effect = lambda layer: axes[layer]
     ids = torch.tensor([[1, 2, 3], [7, 4, 5], [2, 4, 3]])
     batch = Tokens(ids, torch.ones_like(ids), ids.gt(0))
-    gains = {0: torch.tensor([0.6, 0.7, 0.9]), 1: torch.tensor([1.3, 1.1, 1.2])}
+    gains = {
+        0: torch.tensor([0.6, 0.7, 0.9]),
+        1: torch.tensor([1.3, 1.1, 1.2]),
+    }
     correction.gains.return_value = gains
     options = [
         Option("stream", 0, 0.7),
@@ -34,12 +39,19 @@ def test_mixed_interventions_match_their_separate_layers_and_strengths() -> None
         recovery.generate(correction, batch, option, 12).tokens[i]
         for i, option in enumerate(options)
     ]
-    mixed = recovery.generate(correction, batch, options[0], 12, choices=options)
+    mixed = recovery.generate(
+        correction, batch, options[0], 12, choices=options
+    )
     assert torch.equal(mixed.tokens, torch.stack(separate))
     assert mixed.gains.tolist() == pytest.approx([0.6, 1.1, 0.9])
-    for invalid in [options[:1], [options[0], options[1], Option("scaled", 0, 1.0)]]:
+    for invalid in [
+        options[:1],
+        [options[0], options[1], Option("scaled", 0, 1.0)],
+    ]:
         with pytest.raises(ValueError):
-            recovery.generate(correction, batch, options[0], 12, choices=invalid)
+            recovery.generate(
+                correction, batch, options[0], 12, choices=invalid
+            )
 
 
 def test_preview_resumes_each_rows_selected_stream() -> None:

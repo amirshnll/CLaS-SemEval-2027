@@ -26,7 +26,7 @@ def test_reliable_fluency_outweighs_a_single_optimistic_prediction() -> None:
 
 
 @pytest.mark.parametrize("risk", ["compliance", "meaning"])
-def test_prompt_and_calibrated_predictions_must_both_preserve_language_and_meaning(
+def test_both_predictions_must_preserve_language_and_meaning(
     risk: str,
 ) -> None:
     first = Outcome(0.8, 0.4, 0.9, 0.9, 0.3)
@@ -44,7 +44,9 @@ def test_prompt_and_calibrated_predictions_must_both_preserve_language_and_meani
     assert policy.best(safe, unsafe) == 0
 
 
-def test_fluency_does_not_override_relevance_or_a_high_repetition_risk() -> None:
+def test_fluency_does_not_override_relevance_or_a_high_repetition_risk() -> (
+    None
+):
     first = Outcome(0.8, 0.4, 0.9, 0.9, 0.3)
     scores = (
         first,

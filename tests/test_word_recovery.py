@@ -53,7 +53,9 @@ def test_repeated_phrase_edits_are_isolated_by_row_and_forecast() -> None:
             history.observe(torch.tensor([token] * 2))
             assert torch.equal(block(x), x)
         rows = torch.tensor([1, 0, 0])
-        fork = replace(memory, history=history.fork(rows), phrases=guard.fork(rows))
+        fork = replace(
+            memory, history=history.fork(rows), phrases=guard.fork(rows)
+        )
         shadow = torch.nn.Identity()
         with fork.attach(shadow, state.fork(rows)):
             fork.history.observe(torch.tensor([6] * 3))

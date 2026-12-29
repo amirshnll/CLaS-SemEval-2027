@@ -53,7 +53,9 @@ def test_campaign_reuses_predictors_checks_overlap_and_preserves_input_order(
     runtime.encode.return_value = Tokens(ids, torch.ones_like(ids), ids.gt(0))
     runtime.decode.side_effect = [["raw 1 "], [" raw 2"]]
     routes = RouteBook(
-        {pair: config.option}, recovery={pair: config.recovery}, impacts={pair: config}
+        {pair: config.option},
+        recovery={pair: config.recovery},
+        impacts={pair: config},
     )
     campaign = Campaign(
         runtime,
@@ -73,7 +75,9 @@ def test_campaign_reuses_predictors_checks_overlap_and_preserves_input_order(
         patch("steering.adaptive_engine.Encoder.load") as encode,
         patch("steering.adaptive_engine.Detector.load") as detect,
         patch.object(
-            Recovery, "generate", return_value=Generation(ids, torch.ones(1), [[]])
+            Recovery,
+            "generate",
+            return_value=Generation(ids, torch.ones(1), [[]]),
         ) as run,
     ):
         with pytest.raises(ValueError, match="overlap"):
@@ -91,16 +95,23 @@ def test_campaign_reuses_predictors_checks_overlap_and_preserves_input_order(
         assert gate.pulse_width == (4 if refined else 0)
         assert (gate.choices[0].estimates[0].fluency < 0.6) is refined
         assert outputs == ["raw 1 ", " raw 2"]
-        assert [x.kwargs["choices"][0].layer for x in run.call_args_list] == [16, 15]
-        assert [x.kwargs["choices"][0].strength for x in run.call_args_list] == [
+        assert [x.kwargs["choices"][0].layer for x in run.call_args_list] == [
+            16,
+            15,
+        ]
+        assert [
+            x.kwargs["choices"][0].strength for x in run.call_args_list
+        ] == [
             3.5,
             3.0,
         ]
         assert [
-            x["choice"]["option"]["layer"] for x in json.loads(json.dumps(traces))
+            x["choice"]["option"]["layer"]
+            for x in json.loads(json.dumps(traces))
         ] == [16, 15]
         assert all(
-            len(x["choice"]["estimates"]) == 3 for x in json.loads(json.dumps(traces))
+            len(x["choice"]["estimates"]) == 3
+            for x in json.loads(json.dumps(traces))
         )
         encode.assert_called_once()
         detect.assert_called_once()

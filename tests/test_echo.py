@@ -4,24 +4,30 @@ import torch
 from steering.echo import EchoPairs
 
 
-def test_repeated_continuations_are_paired_at_the_same_preceding_token() -> None:
+def test_repeated_continuations_are_paired_at_the_same_preceding_token() -> (
+    None
+):
     pairs = EchoPairs.match([3, 10, 11, 12, 4, 3, 10, 11, 12, 5], width=3)
     assert pairs.original == (0,)
     assert pairs.repeated == (5,)
     assert pairs.mass == 1
-    assert EchoPairs.match([3, 10, 11, 12, 4, 9, 10, 11, 12], width=3).mass == 0
+    assert (
+        EchoPairs.match([3, 10, 11, 12, 4, 9, 10, 11, 12], width=3).mass == 0
+    )
 
 
-def test_multiple_repetitions_do_not_shift_the_reference_into_the_loop() -> None:
-    pairs = EchoPairs.match([1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 7, 1, 2, 3, 4], width=3)
+def test_multiple_repetitions_do_not_shift_the_reference_into_the_loop() -> (
+    None
+):
+    pairs = EchoPairs.match(
+        [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 7, 1, 2, 3, 4], width=3
+    )
     assert pairs.original == (0, 0)
     assert pairs.repeated == (6, 11)
     assert EchoPairs.match([1, 1, 1, 1, 1], width=3).mass == 0
 
 
-def test_contrast_uses_per_answer_means_ignores_padding_and_preserves_layer_shape() -> (
-    None
-):
+def test_per_answer_contrast_ignores_padding_and_preserves_shape() -> None:
     samples = [EchoPairs((0, 0), (3, 6)), EchoPairs((1,), (5,))]
     weights = EchoPairs.weights(samples, [2, 3], 10, torch.device("cpu"))
     states = torch.zeros(2, 10, 2, dtype=torch.float16)
@@ -33,7 +39,8 @@ def test_contrast_uses_per_answer_means_ignores_padding_and_preserves_layer_shap
     states[:, 0] = 100
     before = states.clone()
     assert torch.equal(
-        EchoPairs.reduce(states, weights), torch.tensor([[4.0, 2.0], [-2.0, 4.0]])
+        EchoPairs.reduce(states, weights),
+        torch.tensor([[4.0, 2.0], [-2.0, 4.0]]),
     )
     assert torch.equal(states, before)
     assert torch.equal(weights.sum(1), torch.zeros(2))

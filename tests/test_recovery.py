@@ -12,26 +12,32 @@ from steering.recurrence import Recurrence
 from tests.models import TestModels
 
 
-def test_long_phrase_correction_cannot_invert_a_weak_or_unrelated_feature() -> None:
+def test_phrase_correction_cannot_invert_weak_or_unrelated_features() -> None:
     history = Recurrence(3, torch.device("cpu"), set(), early=True)
     memory = Memory(
-        history, torch.tensor([1.0, 0.0, 0.0]), 0.8, stable=True, short_cycles=True
+        history,
+        torch.tensor([1.0, 0.0, 0.0]),
+        0.8,
+        stable=True,
+        short_cycles=True,
     )
     for i in range(32):
         history.observe(torch.tensor([i % 16] * 3))
     assert history.lag.tolist() == [16, 16, 16]
     component = torch.tensor([[0.0, 10.0, 0.0]] * 3)
-    current = torch.tensor([[4.0, 1.0, 0.0], [3.0, -2.0, 1.0], [2.0, 0.0, 3.0]])
+    current = torch.tensor(
+        [[4.0, 1.0, 0.0], [3.0, -2.0, 1.0], [2.0, 0.0, 3.0]]
+    )
     correction = memory.correction(component, current)
     assert 0 < correction[0, 1] < 1
     assert not correction[1:].any()
     assert not correction[:, 0].any()
-    assert torch.isfinite(memory.correction(torch.zeros_like(component), current)).all()
+    assert torch.isfinite(
+        memory.correction(torch.zeros_like(component), current)
+    ).all()
 
 
-def test_short_cycles_get_early_contrast_without_rewriting_natural_repetitions() -> (
-    None
-):
+def test_early_contrast_spares_natural_repetitions() -> None:
     policy = Recovery(short_cycles=True)
     history = policy.history(3, torch.device("cpu"), {0})
     for i in range(6):
@@ -43,11 +49,11 @@ def test_short_cycles_get_early_contrast_without_rewriting_natural_repetitions()
         Recovery(short_cycles=Mock())
 
 
-def test_persistent_cycle_correction_ramps_up_without_distorting_language_or_other_rows() -> (
-    None
-):
+def test_cycle_correction_ramps_up_and_preserves_language_and_peers() -> None:
     h = Recurrence(3, torch.device("cpu"), {0}, early=True)
-    memory = Memory(h, torch.tensor([1.0, 0.0]), 0.8, stable=True, short_cycles=True)
+    memory = Memory(
+        h, torch.tensor([1.0, 0.0]), 0.8, stable=True, short_cycles=True
+    )
     block = torch.nn.Identity()
     x = torch.tensor([[[2.0, 5.0]]] * 3)
     with memory.attach(block) as state:
@@ -63,7 +69,9 @@ def test_persistent_cycle_correction_ramps_up_without_distorting_language_or_oth
         assert torch.equal(y[1], x[1])
         rows = torch.tensor([2, 0, 0])
         branch = h.fork(rows)
-        preview = Memory(branch, memory.axis, 0.8, stable=True, short_cycles=True)
+        preview = Memory(
+            branch, memory.axis, 0.8, stable=True, short_cycles=True
+        )
         shadow = torch.nn.Identity()
         with preview.attach(shadow, state.fork(rows)):
             ids = torch.tensor([9, 9, 10])
@@ -76,7 +84,9 @@ def test_persistent_cycle_correction_ramps_up_without_distorting_language_or_oth
         assert torch.equal(block(x), x)
 
 
-def test_repeated_states_are_corrected_only_perpendicular_to_language() -> None:
+def test_repeated_states_are_corrected_only_perpendicular_to_language() -> (
+    None
+):
     history = Recurrence(2, torch.device("cpu"), {0}, span=2, horizon=4)
     memory = Memory(history, torch.tensor([1.0, 0.0, 0.0]), 0.8)
     block = torch.nn.Identity()
@@ -131,9 +141,12 @@ def test_no_repeat_matches_standard_generation_and_releases_hooks(
         states.unsqueeze(2),
         (4, 4),
     )
-    runner = Correction(runtime, profiles, "de", "sw", Prefix(0, 1, torch.ones(16)))
+    runner = Correction(
+        runtime, profiles, "de", "sw", Prefix(0, 1, torch.ones(16))
+    )
     tokens = Tokens(
-        torch.tensor([[1, 2, 3], [2, 1, 4]]), torch.ones(2, 3, dtype=torch.long)
+        torch.tensor([[1, 2, 3], [2, 1, 4]]),
+        torch.ones(2, 3, dtype=torch.long),
     )
     for option in (Option("fixed", 1, 3.0), Option("base", 0, 1.0)):
         expected, gains = runner.generate(tokens, option, 6)
@@ -141,7 +154,9 @@ def test_no_repeat_matches_standard_generation_and_releases_hooks(
         assert torch.equal(run.tokens, expected)
         assert torch.equal(run.gains, gains)
         assert run.events == [[], []]
-        assert not decoder.model.get_submodule("model.embed_tokens")._forward_pre_hooks
+        assert not decoder.model.get_submodule(
+            "model.embed_tokens"
+        )._forward_pre_hooks
         assert not any(
             decoder.layer(i).block._forward_hooks for i in range(decoder.depth)
         )
@@ -159,7 +174,9 @@ def test_invalid_recovery_settings_are_rejected() -> None:
             Recovery(s, c, r)
 
 
-def test_stable_memory_does_not_learn_a_repeating_state_as_its_reference() -> None:
+def test_stable_memory_does_not_learn_a_repeating_state_as_its_reference() -> (
+    None
+):
     history = Recurrence(2, torch.device("cpu"), {0}, span=3, horizon=5)
     memory = Memory(history, torch.tensor([1.0, 0.0]), 0.8, stable=True)
     block = torch.nn.Identity()

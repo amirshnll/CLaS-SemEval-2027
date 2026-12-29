@@ -41,9 +41,7 @@ def test_a_failed_vote_is_not_a_relevance_error() -> None:
     assert result.indices == [0]
 
 
-def test_ablation_isolates_context_and_last_position_without_mutating_the_plan() -> (
-    None
-):
+def test_ablation_isolates_positions_and_preserves_the_plan() -> None:
     control = Prefix(2, 5, torch.ones(8), 0.4, torch.ones(3, 8))
     versions = Components(control)
     last = versions.last()

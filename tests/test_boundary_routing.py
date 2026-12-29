@@ -29,11 +29,16 @@ def runner() -> Parallel:
 def response(answers: list[str]) -> Responses:
     n = len(answers)
     return Responses(
-        answers, [{} for _ in answers], torch.ones(n, 12), EncodingWork(0, n, 0, 0)
+        answers,
+        [{} for _ in answers],
+        torch.ones(n, 12),
+        EncodingWork(0, n, 0, 0),
     )
 
 
-def test_boundary_probes_only_at_risk_rows_and_keeps_raw_final_tokens() -> None:
+def test_boundary_probes_only_at_risk_rows_and_keeps_raw_final_tokens() -> (
+    None
+):
     engine = runner()
     prompts = [
         Prompt("de", "sw", "erster"),
@@ -43,7 +48,12 @@ def test_boundary_probes_only_at_risk_rows_and_keeps_raw_final_tokens() -> None:
     ]
     baseline = Option("stream", 12, 3.5)
     first = response(
-        ["Hapa kuna habari", "text in English", "texte en français", "текст по русски"]
+        [
+            "Hapa kuna habari",
+            "text in English",
+            "texte en français",
+            "текст по русски",
+        ]
     )
     alternatives = response(
         ["text in English", "Hapa kuna habari", "한국어로 동작을 확인합니다"]
@@ -51,7 +61,9 @@ def test_boundary_probes_only_at_risk_rows_and_keeps_raw_final_tokens() -> None:
     final = response([" raw ", " second ", " third ", " fourth "])
     with (
         patch.object(
-            engine.portfolio, "select", return_value=[Decision(baseline, (1.0,))] * 4
+            engine.portfolio,
+            "select",
+            return_value=[Decision(baseline, (1.0,))] * 4,
         ) as select,
         patch.object(
             engine.predictor,
@@ -87,7 +99,12 @@ def test_boundary_probes_only_at_risk_rows_and_keeps_raw_final_tokens() -> None:
         BoundaryPolicy("sw").option,
         BoundaryPolicy("ko").option,
     ]
-    assert [t["boundary_applied"] for t in result.traces] == [False, False, True, True]
+    assert [t["boundary_applied"] for t in result.traces] == [
+        False,
+        False,
+        True,
+        True,
+    ]
     assert result.traces[0]["alternative"] is None
     assert result.traces[1]["alternative"] is not None
     assert result.answers == final.answers and result.tokens is final.tokens
@@ -106,7 +123,9 @@ def test_stable_answers_and_short_budgets_skip_unneeded_previews() -> None:
             return_value=[Decision(Option("stream", 12, 3.5), (1.0,))],
         ),
         patch.object(
-            engine.predictor, "predict", return_value=[Expectation(0.7, 0.8, 0.7, 0.1)]
+            engine.predictor,
+            "predict",
+            return_value=[Expectation(0.7, 0.8, 0.7, 0.1)],
         ),
         patch.object(engine.encoder, "encode", return_value=torch.ones(1, 2)),
         patch.object(engine.detector, "identify", return_value="fr"),

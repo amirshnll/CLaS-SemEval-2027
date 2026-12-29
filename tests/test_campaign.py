@@ -17,13 +17,21 @@ from steering.suite import Suite
 from tests.test_effects import sample
 
 
-def test_generation_resume_checks_output_and_all_input_versions(tmp_path: Path) -> None:
+def test_generation_resume_checks_output_and_all_input_versions(
+    tmp_path: Path,
+) -> None:
     key = Model.LLAMA.identity("en", "ja", "fp16")
     shelf = Archive(tmp_path / "answers", tmp_path / "receipts")
     queries = ["How?", "When?"]
     assert not shelf.finished(key, "run1")
     shelf.publish(
-        key, "routed", Track("t3", "ja"), queries, ["答え", "明日"], "run1", [1.0, 0.75]
+        key,
+        "routed",
+        Track("t3", "ja"),
+        queries,
+        ["答え", "明日"],
+        "run1",
+        [1.0, 0.75],
     )
     assert shelf.finished(key, "run1")
     path = tmp_path / "answers/en_to_ja.json"
@@ -37,9 +45,7 @@ def test_generation_resume_checks_output_and_all_input_versions(tmp_path: Path) 
         shelf.finished(key, "run1")
 
 
-def test_track_three_is_reused_and_new_pairs_are_reported_under_the_correct_track() -> (
-    None
-):
+def test_reuse_track_three_and_assign_new_pairs_to_their_track() -> None:
     ja = Suite("all", "ja")
     pairs = ja.pairs()
     labels = [Campaign.track(ja, pair).name for pair in pairs]
@@ -59,7 +65,9 @@ def test_routebook_checks_model_identity_precision_and_required_pairs(
         "model": Model.AYA.value,
         "revision": Model.AYA.revision,
         "routes": {
-            "en_to_ja": {"option": {"method": "stream", "layer": 4, "strength": 5.0}}
+            "en_to_ja": {
+                "option": {"method": "stream", "layer": 4, "strength": 5.0}
+            }
         },
     }
     p.write_text(json.dumps(data))
@@ -84,7 +92,8 @@ def test_campaign_records_each_feedback_window_in_question_order(
     pair = ("de", "sw")
     (tmp_path / "de.txt").write_text("eins\nzwei\ndrei\n")
     routes = RouteBook(
-        {pair: Option("fixed", 20, 5.0)}, {pair: EffectModel.fit(sample()).export()}
+        {pair: Option("fixed", 20, 5.0)},
+        {pair: EffectModel.fit(sample()).export()},
     )
     runtime = Mock()
     runtime.device = torch.device("cpu")
@@ -110,7 +119,9 @@ def test_campaign_records_each_feedback_window_in_question_order(
     def batch(scales: list[float]) -> Continuations:
         n = len(scales)
         frames = {
-            step: Frame(torch.zeros(n, 5), gains, torch.ones(n, 2), torch.ones(n, 2))
+            step: Frame(
+                torch.zeros(n, 5), gains, torch.ones(n, 2), torch.ones(n, 2)
+            )
             for step, gains in ((0, torch.ones(n)), (16, torch.tensor(scales)))
         }
         return Continuations(torch.ones(n, 20, dtype=torch.long), frames, {0})
@@ -161,9 +172,15 @@ def test_recovery_routes_require_compatible_and_unambiguous_parameters(
     }
 
     def load() -> RouteBook:
-        Retuning.save(tmp_path, Model.LLAMA, Precision.FP16, {"de_to_sw": record})
+        Retuning.save(
+            tmp_path, Model.LLAMA, Precision.FP16, {"de_to_sw": record}
+        )
         return RouteBook.read(
-            tmp_path / "routes.json", Model.LLAMA, Precision.FP16, [pair], "predictive"
+            tmp_path / "routes.json",
+            Model.LLAMA,
+            Precision.FP16,
+            [pair],
+            "predictive",
         )
 
     assert load().recovery == {pair: settings}
@@ -181,7 +198,7 @@ def test_recovery_routes_require_compatible_and_unambiguous_parameters(
         load()
 
 
-def test_campaign_recovery_is_auditable_and_does_not_change_the_submission_schema(
+def test_audit_recovery_without_changing_the_submission_schema(
     tmp_path: Path,
 ) -> None:
     from steering.recovery import Generation, Recovery

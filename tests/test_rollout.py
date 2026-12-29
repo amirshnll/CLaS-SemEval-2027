@@ -9,7 +9,9 @@ from tests.models import TestModels
 
 
 @torch.inference_mode()
-def test_preview_matches_greedy_tokens_without_mutating_the_live_cache() -> None:
+def test_preview_matches_greedy_tokens_without_mutating_the_live_cache() -> (
+    None
+):
     decoder = TestModels.decoder("llama", 64)
     assert decoder.model.generation_config is not None
     decoder.model.generation_config.eos_token_id = None
@@ -30,7 +32,9 @@ def test_preview_matches_greedy_tokens_without_mutating_the_live_cache() -> None
     before = [(k.clone(), v.clone()) for k, v in cache]
     callback = Mock(return_value=None)
     with decoder.layer(0).block.register_forward_hook(callback):
-        projected = preview.extend(output.logits[:, -1].argmax(1), cache, mask, 7)
+        projected = preview.extend(
+            output.logits[:, -1].argmax(1), cache, mask, 7
+        )
     callback.assert_not_called()
     assert torch.equal(projected, reference)
     assert cache.get_seq_length() == 4
@@ -45,7 +49,9 @@ def test_preview_matches_greedy_tokens_without_mutating_the_live_cache() -> None
             preview.extend(reference[:, 0], cache, mask, width)
 
 
-def test_preview_rejects_unsupported_decoders_and_evicted_aya_prefixes() -> None:
+def test_preview_rejects_unsupported_decoders_and_evicted_aya_prefixes() -> (
+    None
+):
     decoder = TestModels.decoder("cohere2", 32)
     decoder.model.config.sliding_window = 16
     preview = Rollout(decoder)

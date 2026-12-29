@@ -11,12 +11,14 @@ from steering.response_effect import Estimate, Observation, ResponseEffect
 
 def sample(index: int, good: bool = True) -> Observation:
     before = Assessment(True, Fidelity(0.85, 0.02, 0.0, 0.75, False))
-    after = Assessment(True, Fidelity(0.88 if good else 0.80, 0.04, 0.0, 0.5, False))
+    after = Assessment(
+        True, Fidelity(0.88 if good else 0.80, 0.04, 0.0, 0.5, False)
+    )
     point = Intervention(200, (0.2, 1.0 if good else -1.0) + (0.0,) * 8, False)
     return Observation.paired(f"frage {index}", point, before, after, 0, 0)
 
 
-def test_paired_targets_separate_repetition_from_meaning_and_graded_quality() -> None:
+def test_paired_targets_separate_repetition_meaning_and_quality() -> None:
     row = sample(1)
     assert row.effects == pytest.approx((0.03, 0.0, 0.0, 0.25, 0.0))
     before = Assessment(True, Fidelity(0.86, 0.01, 0.25, 0.3, False))
@@ -32,9 +34,7 @@ def test_paired_targets_separate_repetition_from_meaning_and_graded_quality() ->
         Observation.paired("new", point, before, after, -3, 1)
 
 
-def test_nearby_questions_predict_opposite_semantic_effects_at_equal_repetition_gain() -> (
-    None
-):
+def test_equal_echo_gains_can_predict_opposite_semantic_effects() -> None:
     rows = [sample(i, i < 15) for i in range(30)]
     model = ResponseEffect.fit(rows)
     features = torch.tensor([rows[1].features, rows[20].features])
@@ -64,9 +64,7 @@ def test_gate_vetoes_predicted_quality_loss_and_inadequate_support() -> None:
     assert forecast.allow().tolist() == [True] + [False] * 6
 
 
-def test_repeated_questions_missing_features_and_nonfinite_observations_are_rejected() -> (
-    None
-):
+def test_reject_duplicate_questions_missing_features_and_nonfinites() -> None:
     rows = [sample(i) for i in range(28)]
     with pytest.raises(ValueError):
         ResponseEffect.fit(rows[:-1])
@@ -86,7 +84,9 @@ def test_repeated_questions_missing_features_and_nonfinite_observations_are_reje
         )
     for features in [(1.0,), (float("nan"),) * 10]:
         with pytest.raises(ValueError):
-            ResponseEffect.fit(rows[:-1] + [replace(rows[-1], features=features)])
+            ResponseEffect.fit(
+                rows[:-1] + [replace(rows[-1], features=features)]
+            )
     model = ResponseEffect.fit(rows)
     with pytest.raises(ValueError):
         model.estimate(torch.ones(1, 9))

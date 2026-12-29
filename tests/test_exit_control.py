@@ -74,7 +74,9 @@ def test_a_loop_suspends_forecast_boosts_and_respects_release() -> None:
 
 def test_forecast_needs_continuous_steering() -> None:
     with pytest.raises(ValueError, match="continuous"):
-        Recovery().generate(Mock(), Mock(), Option("base", 0, 1.0), 48, monitor())
+        Recovery().generate(
+            Mock(), Mock(), Option("base", 0, 1.0), 48, monitor()
+        )
 
 
 def test_invalid_forecast_thresholds_are_rejected() -> None:
@@ -87,7 +89,9 @@ def test_invalid_forecast_thresholds_are_rejected() -> None:
     history = Recurrence(1, torch.device("cpu"), {0})
     for i in range(24):
         history.observe(torch.tensor([51 + i]))
-    assert Recovery(0.35).scale(history, controller).item() == pytest.approx(0.35)
+    assert Recovery(0.35).scale(history, controller).item() == pytest.approx(
+        0.35
+    )
     for floor, low, high in [
         (-0.2, 0.1, 0.5),
         (1.2, 0.1, 0.5),

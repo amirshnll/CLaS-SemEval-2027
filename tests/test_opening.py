@@ -44,7 +44,7 @@ def test_fluency_repair_preserves_numbers_topic_and_language() -> None:
     assert not policy.prefer(better, base)
 
 
-def test_openings_use_semantic_alignment_and_ignore_sparse_language_clues() -> None:
+def test_openings_use_meaning_and_ignore_sparse_language_clues() -> None:
     detector = Mock()
     detector.identify.return_value = "sw"
     prompts = [Prompt("de", "sw", "15 Grad"), Prompt("de", "sw", "3 Grad")]
@@ -55,9 +55,14 @@ def test_openings_use_semantic_alignment_and_ignore_sparse_language_clues() -> N
         torch.tensor([[2.0, 0.0], [1.0, 0.0]]),
         detector,
     )
-    assert rows == [Opening("sw", 1.0, 0.0, 0.0), Opening("unk", 0.0, 0.0, 0.0)]
+    assert rows == [
+        Opening("sw", 1.0, 0.0, 0.0),
+        Opening("unk", 0.0, 0.0, 0.0),
+    ]
     detector.identify.assert_called_once()
     with pytest.raises(ValueError):
-        Opening.measure(prompts, ["a", "b"], torch.eye(2), torch.ones(1, 2), detector)
+        Opening.measure(
+            prompts, ["a", "b"], torch.eye(2), torch.ones(1, 2), detector
+        )
     with pytest.raises(ValueError):
         Opening("sw", float("nan"), 0.0, 0.0)

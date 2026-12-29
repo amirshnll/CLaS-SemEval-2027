@@ -26,7 +26,9 @@ def test_small_semantic_improvement_needs_independent_evidence() -> None:
     )
     assert not policy.allows(review, replace(forecast, treatment=before), "sw")
     assert not policy.allows(
-        review, replace(forecast, treatment=replace(after, tokens=(1,) * 24)), "sw"
+        review,
+        replace(forecast, treatment=replace(after, tokens=(1,) * 24)),
+        "sw",
     )
     for item in [
         replace(review, lost_numbers=True),
@@ -39,7 +41,9 @@ def test_small_semantic_improvement_needs_independent_evidence() -> None:
     )
 
 
-def test_only_independent_passages_can_confirm_a_borderline_paraphrase() -> None:
+def test_only_independent_passages_can_confirm_a_borderline_paraphrase() -> (
+    None
+):
     runtime, encoder = Mock(), Mock()
     runtime.decode.side_effect = [
         ["Turn off the light when leaving", "Turn off the light when leaving"],

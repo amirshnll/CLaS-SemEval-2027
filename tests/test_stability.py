@@ -16,7 +16,8 @@ def test_recover_pooled_scale_from_the_saved_vector() -> None:
 
 def test_trials_resample_questions_together_for_every_window() -> None:
     result = Stability.compare(
-        [False, False, True, True], [[True] * 4, [True, False, True, True], [True] * 4]
+        [False, False, True, True],
+        [[True] * 4, [True, False, True, True], [True] * 4],
     )
     assert result.rates == [1.0, 0.75, 1.0]
     assert result.worst_gain == 0.25
@@ -25,7 +26,9 @@ def test_trials_resample_questions_together_for_every_window() -> None:
     with pytest.raises(ValueError):
         Stability.compare([False, False], [[True, False]])
     with pytest.raises(ValueError):
-        Stability.compare([False, False], [[True, False], [True], [True, True]])
+        Stability.compare(
+            [False, False], [[True, False], [True], [True, True]]
+        )
 
 
 def test_rejects_repeated_training_examples_between_windows() -> None:

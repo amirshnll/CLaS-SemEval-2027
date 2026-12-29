@@ -16,7 +16,9 @@ class TestComponents:
     def test_selects_entire_head_and_distinct_neurons(self) -> None:
         zeros = torch.zeros(3, 4)
         donor = torch.tensor([[0.0, 0.0, 4.0, 3.0]]).repeat(3, 1)
-        source = Sample(torch.tensor([[0.0, 1.0, 0.0, 0.0]]).repeat(3, 1), zeros, zeros)
+        source = Sample(
+            torch.tensor([[0.0, 1.0, 0.0, 0.0]]).repeat(3, 1), zeros, zeros
+        )
         target = Sample(donor, donor, donor)
         selected = Components.select(source, target, 2, 1)
         assert selected.head.tolist() == [2, 3]
@@ -35,7 +37,9 @@ class TestComponents:
         torch.manual_seed(41)
         return TestModels.decoder("llama", 20)
 
-    def test_patches_and_traces_real_decoder_without_leaking_hooks(self) -> None:
+    def test_patches_and_traces_real_decoder_without_leaking_hooks(
+        self,
+    ) -> None:
         decoder = self.model()
         vocab = Vocabulary(torch.linspace(-1.0, 1.0, 20))
         x = batch([[1, 2], [4, 2], [3, 2], [6, 2]])

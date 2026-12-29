@@ -24,7 +24,8 @@ def trained() -> ImpactPlan:
         Model.LLAMA.identity("de", "sw", "fp16"),
         Option("fixed", 0, 0.5),
         Recovery(contrast=0.0, escape=0.7, min_matches=16),
-        tuple(x.question for x in rows) + (Observation.fingerprint("excluded"),),
+        tuple(x.question for x in rows)
+        + (Observation.fingerprint("excluded"),),
         rows,
     )
 
@@ -77,7 +78,9 @@ def test_campaign_checks_leakage_before_generation_and_reports_each_decision(
     runtime.decoder = TestModels.decoder("llama", 64)
     runtime.device = torch.device("cpu")
     tokens = torch.tensor([[3, 4, 5]])
-    runtime.encode.return_value = Tokens(tokens, torch.ones_like(tokens), tokens > 0)
+    runtime.encode.return_value = Tokens(
+        tokens, torch.ones_like(tokens), tokens > 0
+    )
     runtime.decode.return_value = ["jibu"]
     profiles = Mock()
     plans = Mock()
@@ -85,7 +88,9 @@ def test_campaign_checks_leakage_before_generation_and_reports_each_decision(
     path.write_text("test")
     plans.path.return_value = path
     routes = RouteBook(
-        {pair: plan.option}, recovery={pair: plan.recovery}, impacts={pair: plan}
+        {pair: plan.option},
+        recovery={pair: plan.recovery},
+        impacts={pair: plan},
     )
     job = Campaign(
         runtime,
@@ -105,11 +110,16 @@ def test_campaign_checks_leakage_before_generation_and_reports_each_decision(
         job.generate(key, ["frage 0"])
     runtime.encode.assert_not_called()
     ordinary = replace(job, routes=replace(routes, impacts={}))
-    assert job.stamp(key, Track("t2"), ["q"]) != ordinary.stamp(key, Track("t2"), ["q"])
+    assert job.stamp(key, Track("t2"), ["q"]) != ordinary.stamp(
+        key, Track("t2"), ["q"]
+    )
     from unittest.mock import patch
 
     with (
-        patch("steering.adaptive.Correction.difference", return_value=torch.ones(16)),
+        patch(
+            "steering.adaptive.Correction.difference",
+            return_value=torch.ones(16),
+        ),
         patch.object(
             runtime.decoder, "generate", wraps=runtime.decoder.generate
         ) as generate,

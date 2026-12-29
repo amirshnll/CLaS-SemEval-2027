@@ -37,7 +37,7 @@ def test_distinct_scripts_use_the_last_residual_before_normalization() -> None:
     assert not last._forward_hooks
 
 
-def test_preview_is_causal_and_does_not_change_the_prompt_or_inactive_rows() -> None:
+def test_causal_preview_preserves_prompt_and_inactive_rows() -> None:
     block = torch.nn.Identity()
     history = Recurrence(3, torch.device("cpu"), {0})
     preview = Preview(torch.tensor([0.0, 1.0, -1.0, 0.0]), 0.5)

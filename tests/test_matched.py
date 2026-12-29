@@ -7,7 +7,9 @@ from steering.matched import Group, Matched
 from steering.quality import Ballot
 
 
-def test_language_sources_share_question_draws_in_the_paired_interval() -> None:
+def test_language_sources_share_question_draws_in_the_paired_interval() -> (
+    None
+):
     yes = Ballot(True, 2, 2)
     no = Ballot(False, 2, 2)
     baseline = Group({"en_to_ja": [yes, no] * 5, "de_to_ja": [no, yes] * 5})
@@ -20,7 +22,7 @@ def test_language_sources_share_question_draws_in_the_paired_interval() -> None:
     assert improved.lower == improved.upper == improved.delta == 1.0
 
 
-def test_component_averages_and_missing_judge_scores_are_handled_per_route() -> None:
+def test_average_components_and_handle_missing_scores_per_route() -> None:
     rows = Group(
         {
             "ja": [Ballot(True, 1, None), Ballot(True, 2, 1)],

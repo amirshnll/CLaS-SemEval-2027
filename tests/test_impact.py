@@ -8,7 +8,7 @@ from steering.impact import ImpactProbe
 from steering.recurrence import Recurrence
 
 
-def test_observe_only_the_first_eligible_decision_before_changing_a_response() -> None:
+def test_observe_only_the_first_eligible_decision_before_edits() -> None:
     h = Recurrence(3, torch.device("cpu"), {0})
     block = torch.nn.Identity()
     mask = torch.tensor([[False, True], [False, True], [False, True]])
@@ -44,12 +44,14 @@ def test_observe_only_the_first_eligible_decision_before_changing_a_response() -
     assert not block._forward_hooks
 
 
-def test_audit_collects_features_without_altering_tokens_or_carrying_history() -> None:
+def test_audit_preserves_tokens_and_resets_history() -> None:
     probe = ImpactProbe(torch.tensor([[True, False]]))
     h = Recurrence(1, torch.device("cpu"), set())
     block = torch.nn.Identity()
     state = torch.tensor([[[3.0, 4.0]]])
-    with Escape(0.7, min_matches=16).attach(block, h, torch.tensor([1.0, 0.0]), probe):
+    with Escape(0.7, min_matches=16).attach(
+        block, h, torch.tensor([1.0, 0.0]), probe
+    ):
         block(torch.tensor([[[3.0, 4.0], [90.0, 20.0]]]))
         for _ in range(66):
             h.observe(torch.tensor([7]))
@@ -60,12 +62,16 @@ def test_audit_collects_features_without_altering_tokens_or_carrying_history() -
     assert item.features[6] < 0
     assert len(item.features) == 10
     h.reset()
-    with Escape(0.7, min_matches=16).attach(block, h, torch.tensor([1.0, 0.0]), probe):
+    with Escape(0.7, min_matches=16).attach(
+        block, h, torch.tensor([1.0, 0.0]), probe
+    ):
         block(torch.tensor([[[3.0, 4.0], [90.0, 20.0]]]))
         assert probe.records()[0].step == 0
 
 
-def test_probe_rejects_an_empty_question_or_a_rule_with_misaligned_rows() -> None:
+def test_probe_rejects_an_empty_question_or_a_rule_with_misaligned_rows() -> (
+    None
+):
     with pytest.raises(ValueError):
         ImpactProbe(torch.tensor([[False, False]]))
     rule = Mock()
@@ -76,7 +82,9 @@ def test_probe_rejects_an_empty_question_or_a_rule_with_misaligned_rows() -> Non
     state = torch.tensor([[[3.0, 4.0]]])
     with (
         pytest.raises(ValueError, match="decision"),
-        Escape(0.7, min_matches=16).attach(block, h, torch.tensor([1.0, 0.0]), probe),
+        Escape(0.7, min_matches=16).attach(
+            block, h, torch.tensor([1.0, 0.0]), probe
+        ),
     ):
         block(state)
         for _ in range(64):

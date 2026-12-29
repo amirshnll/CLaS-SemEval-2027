@@ -30,10 +30,17 @@ def example() -> tuple[Parallel, EchoPolicy]:
     rates = torch.zeros(3, 2, 32)
     rates[torch.arange(3), 0, torch.arange(3)] = 0.99
     profiles = Profiles(
-        ("de", "sw", "fr"), states, rates, rates, states.unsqueeze(2), (400,) * 3
+        ("de", "sw", "fr"),
+        states,
+        rates,
+        rates,
+        states.unsqueeze(2),
+        (400,) * 3,
     )
     portfolio = Mock(model=Model.LLAMA, options=[Option("stream", 0, 1.0)])
-    portfolio.select.return_value = [Decision(portfolio.options[0], (1.0,))] * 2
+    portfolio.select.return_value = [
+        Decision(portfolio.options[0], (1.0,))
+    ] * 2
     predictor = Mock(model=Model.LLAMA, precision=Precision.FP16)
     predictor.predict.return_value = [Expectation(0.9, 0.9, 0.9, 0.1)] * 2
     encoder = Mock()
@@ -68,42 +75,51 @@ def test_policy_targets_calibrated_rows_after_the_preview() -> None:
         runner.runtime, runner.profiles, (("de", "sw"), ("de", "fr"))
     )
     assert policy.control(directions, 128) is None
-    assert policy.control(replace(directions, pairs=(("de", "fr"),)), 1024) is None
+    assert (
+        policy.control(replace(directions, pairs=(("de", "fr"),)), 1024)
+        is None
+    )
     correction = policy.control(directions, 256)
     assert correction is not None
     assert correction.shift[0].any() and not correction.shift[1].any()
     assert abs(float(correction.shift[0] @ directions.difference(0)[0])) < 1e-5
 
 
-def test_echo_bank_rejects_wrong_bundle_or_training_question_before_generation() -> (
-    None
-):
+def test_echo_bank_rejects_mismatched_bundles_and_training_prompts() -> None:
     runner, policy = example()
     with pytest.raises(ValueError):
         replace(runner, echo=policy, boundary=False)
     with pytest.raises(ValueError):
         replace(
             runner,
-            echo=replace(policy, bank=replace(policy.bank, precision=Precision.BF16)),
+            echo=replace(
+                policy, bank=replace(policy.bank, precision=Precision.BF16)
+            ),
         )
     with pytest.raises(ValueError):
         replace(
             runner,
-            echo=replace(policy, bank=replace(policy.bank, vectors=torch.ones(2, 8))),
+            echo=replace(
+                policy, bank=replace(policy.bank, vectors=torch.ones(2, 8))
+            ),
         )
     with pytest.raises(ValueError, match="overlap"):
         replace(runner, echo=policy).generate([Prompt("de", "sw", "seen")])
 
 
-def test_mixed_decoding_keeps_the_opening_and_the_other_language_unchanged() -> None:
+def test_mixed_decoding_preserves_opening_and_other_language() -> None:
     runner, policy = example()
     ids = torch.tensor([[3, 4, 1], [3, 4, 1]])
-    batch = Tokens(ids, torch.ones_like(ids), torch.tensor([[True, True, False]] * 2))
+    batch = Tokens(
+        ids, torch.ones_like(ids), torch.tensor([[True, True, False]] * 2)
+    )
     prompts = [Prompt("de", "sw", "new"), Prompt("de", "fr", "new")]
     with (
         patch.object(Runtime, "encode", return_value=batch),
         patch.object(
-            Runtime, "decode", side_effect=lambda t: ["One long sample"] * len(t)
+            Runtime,
+            "decode",
+            side_effect=lambda t: ["One long sample"] * len(t),
         ),
         patch.object(
             Opening,
@@ -115,8 +131,13 @@ def test_mixed_decoding_keeps_the_opening_and_the_other_language_unchanged() -> 
         after = replace(runner, echo=policy).generate(prompts, 150)
     assert torch.equal(before.tokens[:, :129], after.tokens[:, :129])
     assert torch.equal(before.tokens[1], after.tokens[1])
-    assert after.traces[0]["echo_layer"] == 0 and "echo_steps" in after.traces[0]
-    assert "echo_steps" not in after.traces[1] and "echo_steps" not in before.traces[0]
+    assert (
+        after.traces[0]["echo_layer"] == 0 and "echo_steps" in after.traces[0]
+    )
+    assert (
+        "echo_steps" not in after.traces[1]
+        and "echo_steps" not in before.traces[0]
+    )
     assert not any(
         m._forward_hooks or m._forward_pre_hooks
         for m in runner.runtime.decoder.model.modules()

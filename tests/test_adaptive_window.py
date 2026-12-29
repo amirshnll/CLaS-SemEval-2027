@@ -10,7 +10,12 @@ from steering.window import AdaptiveProbe, Window
 
 
 def test_window_grows_with_cycle_length_and_sparse_evidence() -> None:
-    assert [Window.width(p, 32, 100) for p in (4, 13, 22, 65)] == [8, 16, 24, 32]
+    assert [Window.width(p, 32, 100) for p in (4, 13, 22, 65)] == [
+        8,
+        16,
+        24,
+        32,
+    ]
     assert Window.width(5, 16, 80) > Window.width(5, 32, 80)
     assert Window.width(5, 32, 80, semantic=True) >= 24
     assert Window.width(128, 28, 13) == 13
@@ -19,9 +24,7 @@ def test_window_grows_with_cycle_length_and_sparse_evidence() -> None:
         Window.width(-1, 30, 120)
 
 
-def test_different_horizons_in_one_batch_keep_row_order_and_skip_inactive_rows() -> (
-    None
-):
+def test_mixed_horizons_keep_order_and_skip_inactive_rows() -> None:
     h = Recurrence(5, torch.device("cpu"), set())
     h.step = 65
     h.lag = torch.tensor([28, 3, 7, 12, 1])
@@ -51,7 +54,12 @@ def test_different_horizons_in_one_batch_keep_row_order_and_skip_inactive_rows()
     preview.predict.side_effect = predict
     x = torch.randn(5, 12)
     with probe.compare(preview, Mock(), 1024):
-        assert probe.improves(h, first, x, -x).tolist() == [True, False, True, True]
+        assert probe.improves(h, first, x, -x).tolist() == [
+            True,
+            False,
+            True,
+            True,
+        ]
     assert preview.predict.call_count == 3
     assert {i: len(f.control.tokens) for i, f in probe.forecasts.items()} == {
         0: 32,

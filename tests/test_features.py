@@ -25,12 +25,16 @@ class TestProtection:
     def test_dependent_contrasts_do_not_erase_other_dimensions(self) -> None:
         basis = Protection.fit(torch.tensor([[1.0, 0.0], [2.0, 0.0]]), 2)
         assert torch.allclose(
-            basis.apply(torch.tensor([3.0, 4.0])), torch.tensor([0.0, 4.0]), atol=1e-5
+            basis.apply(torch.tensor([3.0, 4.0])),
+            torch.tensor([0.0, 4.0]),
+            atol=1e-5,
         )
 
     def test_empty_protection_is_identity(self) -> None:
         delta = torch.randn(3, 5)
-        assert torch.equal(Protection.fit(torch.empty(0, 5), 0).apply(delta), delta)
+        assert torch.equal(
+            Protection.fit(torch.empty(0, 5), 0).apply(delta), delta
+        )
 
     def test_negative_rank_is_invalid(self) -> None:
         with pytest.raises(ValueError):

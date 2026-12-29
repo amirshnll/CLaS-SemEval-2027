@@ -13,8 +13,14 @@ def test_rebases_each_target_to_the_actual_source() -> None:
     }
     bank = Centers(raw, raw, {})
     setting = Setting(1, 4, 0.5, 4)
-    assert bank.direction("de", "fa").prefix(setting).vector.tolist() == [1.5, 1.5]
-    assert bank.direction("en", "fa").prefix(setting).vector.tolist() == [2.0, 2.0]
+    assert bank.direction("de", "fa").prefix(setting).vector.tolist() == [
+        1.5,
+        1.5,
+    ]
+    assert bank.direction("en", "fa").prefix(setting).vector.tolist() == [
+        2.0,
+        2.0,
+    ]
     with pytest.raises(ValueError):
         bank.direction("de", "de")
 
@@ -32,8 +38,8 @@ def test_scores_interleaved_languages_without_label_leakage() -> None:
 
 def test_candidate_batches_fit_and_do_not_mix_layers() -> None:
     jobs = [
-        Candidate(l, Setting(i, 32, 1.0, 4))
-        for l in ("fa", "ja", "fr")
+        Candidate(code, Setting(i, 32, 1.0, 4))
+        for code in ("fa", "ja", "fr")
         for i in (10, 12)
     ]
     groups = list(Sweep.batches(jobs, 4, 8))

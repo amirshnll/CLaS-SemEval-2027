@@ -23,10 +23,12 @@ def profile() -> Profiles:
     )
 
 
-def test_unique_language_evidence_excludes_neurons_shared_by_every_language() -> None:
+def test_exclude_shared_neurons_from_language_evidence() -> None:
     atlas = Atlas.rank(profile(), 1)
     assert [
-        (row.layer, row.index) for rows in atlas.channels.values() for row in rows
+        (row.layer, row.index)
+        for rows in atlas.channels.values()
+        for row in rows
     ] == [(0, 2), (0, 4), (1, 1)]
     assert all(r.score > 0 for rows in atlas.channels.values() for r in rows)
     with pytest.raises(ValueError):
@@ -50,4 +52,8 @@ def test_ablation_only_masks_selected_neurons_and_releases_hooks_on_failure(
     assert torch.equal(neuron(x), original)
     assert not neuron._forward_hooks
     controls = atlas.controls("de", 32)
-    assert len(controls) == 1 and controls[0].layer == 0 and controls[0].index != 2
+    assert (
+        len(controls) == 1
+        and controls[0].layer == 0
+        and controls[0].index != 2
+    )

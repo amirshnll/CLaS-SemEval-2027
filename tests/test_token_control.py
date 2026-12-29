@@ -7,7 +7,7 @@ from steering.recurrence import Recurrence
 from steering.token_control import Envelope, TokenControl
 
 
-def test_token_feedback_relaxes_aligned_tokens_restores_drift_and_respects_release() -> (
+def test_token_feedback_eases_alignment_and_corrects_drift_until_release() -> (
     None
 ):
     h = Recurrence(3, torch.device("cpu"), set())
@@ -49,7 +49,7 @@ def test_shadow_feedback_copies_risk_without_updating_live_telemetry() -> None:
         policy.adjust(history, states, torch.ones((4, 2)), torch.ones(4))
 
 
-def test_taper_only_eases_aligned_late_tokens_on_selected_rows_and_their_forks() -> (
+def test_taper_only_eases_late_aligned_tokens_in_selected_rows_and_forks() -> (
     None
 ):
     device = torch.device("cpu")
@@ -64,7 +64,9 @@ def test_taper_only_eases_aligned_late_tokens_on_selected_rows_and_their_forks()
     scale = torch.ones(3)
     history.step = 32
     original = baseline.adjust(history, states, direction, scale)
-    assert torch.equal(control.adjust(history, states, direction, scale), original)
+    assert torch.equal(
+        control.adjust(history, states, direction, scale), original
+    )
     history.step = 160
     eased = control.adjust(history, states, direction, scale)
     assert 0 < eased[0] < original[0] / 2
@@ -103,7 +105,9 @@ def test_opening_and_sustained_steering_are_independent_per_response() -> None:
         rows = torch.tensor([1, 0, 0])
         branch = loop.fork(rows)
         assert torch.equal(
-            branch.adjust(history.fork(rows), x[rows], delta[rows], torch.ones(3)),
+            branch.adjust(
+                history.fork(rows), x[rows], delta[rows], torch.ones(3)
+            ),
             adjusted[rows],
         )
     assert loop.counts.tolist() == [3, 3]
@@ -118,10 +122,12 @@ def test_opening_schedule_rejects_misaligned_or_unsafe_strengths() -> None:
         with pytest.raises(ValueError):
             Envelope(1.0, weight, 0.6)
     with pytest.raises(ValueError):
-        TokenControl.build([Expectation(1, 1, 1, 0)], torch.device("cpu"), envelopes=[])
+        TokenControl.build(
+            [Expectation(1, 1, 1, 0)], torch.device("cpu"), envelopes=[]
+        )
 
 
-def test_prompt_scaling_separates_question_context_from_assistant_boundary() -> None:
+def test_prompt_scaling_separates_context_from_assistant_boundary() -> None:
     history = Recurrence(3, torch.device("cpu"), set())
     estimates = [Expectation(1, 1, 1, 0)] * 3
     content = torch.tensor(

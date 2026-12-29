@@ -9,7 +9,9 @@ class TestPool:
     def test_each_sentence_has_equal_weight_without_padding(self) -> None:
         block = nn.Identity()
         mask = torch.tensor([[0, 1], [1, 1]])
-        values = torch.tensor([[[9.0, 9.0], [3.0, 5.0]], [[4.0, 1.0], [2.0, 3.0]]])
+        values = torch.tensor(
+            [[[9.0, 9.0], [3.0, 5.0]], [[4.0, 1.0], [2.0, 3.0]]]
+        )
         pool = ResidualPool(mask)
         with pool.capture(block):
             block(values)

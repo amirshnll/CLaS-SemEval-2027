@@ -78,7 +78,10 @@ def test_pair_evidence_selects_matched_routes_without_leaking_calibration(
     expected = [o for o in Selection.grid(model, 0) if o.method == "stream"]
     assert [r.option for r in choices] == expected[:2]
     assert all(len(r.scores) == 3 for r in choices)
-    assert portfolio.select(prompts[::-1], torch.eye(4)[:2].flip(0)) == choices[::-1]
+    assert (
+        portfolio.select(prompts[::-1], torch.eye(4)[:2].flip(0))
+        == choices[::-1]
+    )
     with pytest.raises(ValueError, match="overlap"):
         portfolio.select([Prompt("de", "ja", "FiRst ")], torch.eye(4)[:1])
     with pytest.raises(ValueError):
@@ -87,7 +90,9 @@ def test_pair_evidence_selects_matched_routes_without_leaking_calibration(
         Portfolio.load(model, Precision.BF16, path, folder, encoder)
 
 
-def test_calibration_rejects_missing_and_unpaired_options(tmp_path: Path) -> None:
+def test_calibration_rejects_missing_and_unpaired_options(
+    tmp_path: Path,
+) -> None:
     path, folder = routes(tmp_path, Model.AYA)
     record = json.loads(path.read_text())
     record["routes"]["de_to_sw"]["screen"][0]["rows"].pop()

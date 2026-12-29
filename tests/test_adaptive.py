@@ -7,7 +7,9 @@ from steering.decoder import Tokens
 from steering.prefix import Prefix, PulseBatch
 
 
-def test_each_question_has_its_own_bounded_response_to_language_evidence() -> None:
+def test_each_question_has_its_own_bounded_response_to_language_evidence() -> (
+    None
+):
     origin = torch.zeros(2, 3)
     target = origin.clone()
     target[:, 0] = 1
@@ -16,12 +18,14 @@ def test_each_question_has_its_own_bounded_response_to_language_evidence() -> No
     gains = Adjustment(origin, target).scale(current)
     assert gains.shape == (4,)
     assert gains.tolist() == pytest.approx([1.0, 0.50, 0.50, 1.35])
-    assert torch.equal(Adjustment(origin, origin).scale(current), torch.ones(4))
+    assert torch.equal(
+        Adjustment(origin, origin).scale(current), torch.ones(4)
+    )
     with pytest.raises(ValueError):
         Adjustment(origin, target).scale(current[:, :1])
 
 
-def test_gain_scales_the_template_and_the_first_step_without_crossing_rows() -> None:
+def test_gain_scales_template_and_initial_step_per_row() -> None:
     tokens = Tokens(
         torch.ones(2, 4, dtype=torch.long),
         torch.ones(2, 4, dtype=torch.long),
@@ -44,10 +48,14 @@ def test_gain_scales_the_template_and_the_first_step_without_crossing_rows() -> 
         Correction.modulate(original, torch.tensor([1.0]))
 
 
-def test_stream_changes_all_positions_and_restores_the_original_block() -> None:
+def test_stream_changes_all_positions_and_restores_the_original_block() -> (
+    None
+):
     block = nn.Identity()
     inputs = torch.zeros(2, 4, 3)
-    with Correction.stream(block, torch.tensor([[1.0, 0.0, 0.0], [0.0, 2.0, 0.0]])):
+    with Correction.stream(
+        block, torch.tensor([[1.0, 0.0, 0.0], [0.0, 2.0, 0.0]])
+    ):
         result = block(inputs)
         assert result[0, :, 0].sum() == 4
         assert result[1, :, 1].sum() == 8

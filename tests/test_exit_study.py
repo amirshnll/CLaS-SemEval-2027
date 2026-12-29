@@ -25,7 +25,9 @@ def experiment() -> ExitStudy:
     runner.runtime = runtime
     runner.source = "de"
     runner.target = "sw"
-    return ExitStudy(Model.LLAMA, Precision.FP16, Retuning(runner, Mock(), Mock(), 14))
+    return ExitStudy(
+        Model.LLAMA, Precision.FP16, Retuning(runner, Mock(), Mock(), 14)
+    )
 
 
 def state() -> dict[str, object]:
@@ -41,7 +43,7 @@ def state() -> dict[str, object]:
     }
 
 
-def test_trial_preflight_rejects_leakage_and_incompatible_settings_before_generation(
+def test_trial_preflight_rejects_leakage_and_incompatible_settings(
     tmp_path: Path,
 ) -> None:
     obj = experiment()
@@ -50,7 +52,11 @@ def test_trial_preflight_rejects_leakage_and_incompatible_settings_before_genera
         "option": {"method": "stream", "layer": 16, "strength": 3.5},
         "recovery": {"sustain": 0.35},
     }
-    for rows in [prompts[:-1], ["Q1", *prompts[1:]], [" QUESTION 1 ", *prompts[1:]]]:
+    for rows in [
+        prompts[:-1],
+        ["Q1", *prompts[1:]],
+        [" QUESTION 1 ", *prompts[1:]],
+    ]:
         with pytest.raises(ValueError):
             obj.run(route, state(), rows, tmp_path)
     for data in [
@@ -82,7 +88,9 @@ def test_export_requires_a_paired_improvement_without_losing_a_language(
             for i in range(28)
         ]
 
-    frames = Generation(torch.ones(14, 32), torch.ones(14), [[] for _ in range(14)])
+    frames = Generation(
+        torch.ones(14, 32), torch.ones(14), [[] for _ in range(14)]
+    )
     with (
         patch("steering.retuning.Retuning.answers", return_value=["raw"] * 28),
         patch("steering.recovery.Recovery.generate", return_value=frames),
@@ -92,30 +100,47 @@ def test_export_requires_a_paired_improvement_without_losing_a_language(
         ),
         patch(
             "steering.selection.Evaluator.assess",
-            side_effect=[score(0.4), score(0.5), score(0.1, not lost), score(0.6)],
+            side_effect=[
+                score(0.4),
+                score(0.5),
+                score(0.1, not lost),
+                score(0.6),
+            ],
         ),
     ):
         result = obj.run(route, state(), prompts, tmp_path)
     assert ("exit" in result) == (not lost)
     assert "exit" not in route
     assert (tmp_path / "decision.json").is_file()
-    assert json.loads((tmp_path / "decision.json").read_text())["selected"] == (
-        "previous" if lost else "adaptive"
-    )
+    assert json.loads((tmp_path / "decision.json").read_text())[
+        "selected"
+    ] == ("previous" if lost else "adaptive")
 
 
 def test_anticipatory_comparison_separates_loop_and_language_effects() -> None:
     from steering.recovery import Recovery
 
     arms = ExitStudy.arms(Recovery(0.35), True)
-    assert tuple(arms) == ("previous", "anticipate", "damped", "strong", "combined")
+    assert tuple(arms) == (
+        "previous",
+        "anticipate",
+        "damped",
+        "strong",
+        "combined",
+    )
     assert arms["previous"].recovery == arms["anticipate"].recovery
-    assert arms["previous"].policy is not None and arms["previous"].policy.preview == 0
+    assert (
+        arms["previous"].policy is not None
+        and arms["previous"].policy.preview == 0
+    )
     assert arms["damped"].recovery.escape == 0.35
     assert arms["strong"].recovery.escape == 0.7
     assert arms["combined"].recovery == arms["damped"].recovery
     assert arms["combined"].policy == arms["anticipate"].policy
-    assert arms["anticipate"].policy is not None and arms["anticipate"].policy.filtered
+    assert (
+        arms["anticipate"].policy is not None
+        and arms["anticipate"].policy.filtered
+    )
     route: dict[str, object] = {
         "option": {"method": "stream", "layer": 16, "strength": 3.5},
         "recovery": {"sustain": 0.35},
@@ -127,11 +152,17 @@ def test_anticipatory_comparison_separates_loop_and_language_effects() -> None:
         ExitStudy.arms(Recovery(escape=0.35), True)
 
 
-def test_multistep_arms_hold_the_baseline_constant_and_isolate_repetition() -> None:
+def test_multistep_arms_isolate_repetition_from_baseline() -> None:
     from steering.recovery import Recovery
 
     arms = ExitStudy.arms(Recovery(0.35), True, 8)
-    assert tuple(arms) == ("previous", "anticipate", "context", "mild", "density")
+    assert tuple(arms) == (
+        "previous",
+        "anticipate",
+        "context",
+        "mild",
+        "density",
+    )
     audit = arms["previous"].policy
     active = arms["anticipate"].policy
     assert audit is not None and audit.horizon == 8 and audit.preview == 0
@@ -160,19 +191,27 @@ def test_multistep_study_only_scores_warnings_on_the_unmodified_base(
         "recovery": {"contrast": 0.0},
     }
     generated = Generation(
-        torch.ones(14, 32, dtype=torch.long), torch.ones(14), [[] for _ in range(14)]
+        torch.ones(14, 32, dtype=torch.long),
+        torch.ones(14),
+        [[] for _ in range(14)],
     )
-    cues = TokenCues.build([" kwa"] * 120, monitor().model.table[:, 0], "de", "sw")
+    cues = TokenCues.build(
+        [" kwa"] * 120, monitor().model.table[:, 0], "de", "sw"
+    )
     frames = [
         [[{"step": 8.0, "lead": 3.0, "gain": level}] for _ in range(14)]
         for level in [0.0, 0.0, 4.0, 4.0]
     ]
-    scores = [Assessment(True, Fidelity(0.9, 0.07, 0.0, 0.2, False)) for _ in prompts]
+    scores = [
+        Assessment(True, Fidelity(0.9, 0.07, 0.0, 0.2, False)) for _ in prompts
+    ]
     with (
         patch("steering.cues.TokenCues.load", return_value=cues),
         patch("steering.retuning.Retuning.answers", return_value=["raw"] * 28),
         patch("steering.recovery.Recovery.generate", return_value=generated),
-        patch("steering.exit_control.ExitController.readings", side_effect=frames),
+        patch(
+            "steering.exit_control.ExitController.readings", side_effect=frames
+        ),
         patch("steering.selection.Evaluator.assess", return_value=scores),
     ):
         assert obj.run(route, state(), prompts, tmp_path) == route
@@ -182,4 +221,6 @@ def test_multistep_study_only_scores_warnings_on_the_unmodified_base(
     assert trial[0]["warnings"] == []
     assert (tmp_path / "anticipate" / "trace.json").is_file()
     with pytest.raises(ValueError):
-        replace(obj, model=Model.AYA).run(route, state(), prompts, tmp_path / "aya")
+        replace(obj, model=Model.AYA).run(
+            route, state(), prompts, tmp_path / "aya"
+        )

@@ -4,7 +4,7 @@ import torch
 from steering.rivals import Rival, RivalAudit
 
 
-def test_the_competitor_changes_only_the_matching_direction_at_equal_norm() -> None:
+def test_competitor_only_changes_matching_direction_at_equal_norm() -> None:
     centers = torch.eye(4)
     rival = Rival(centers, 0, 1, 2)
     states = centers.clone()
@@ -19,9 +19,7 @@ def test_the_competitor_changes_only_the_matching_direction_at_equal_norm() -> N
         Rival(centers, 0, 1, 1)
 
 
-def test_controlled_differences_count_new_failures_and_separate_other_languages() -> (
-    None
-):
+def test_separate_new_failures_from_other_language_errors() -> None:
     audit = RivalAudit("en", "mt", "it")
     result = audit.transfers(
         ["it", "it", "mt", "en", "it", "it", "it", "it"],

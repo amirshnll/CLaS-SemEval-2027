@@ -4,10 +4,13 @@ from steering.echo_control import EchoControl
 from steering.recurrence import Recurrence
 
 
-def test_persistent_repetition_survives_a_brief_interruption_then_recovers() -> None:
+def test_persistent_repetition_outlasts_a_brief_interruption() -> None:
     h = Recurrence(2, torch.device("cpu"), set())
     ctrl = EchoControl.build(
-        0, torch.tensor([0.0, 1.0]), torch.tensor([[1.0, 0.0], [1.0, 0.0]]), [0.8, 0.8]
+        0,
+        torch.tensor([0.0, 1.0]),
+        torch.tensor([[1.0, 0.0], [1.0, 0.0]]),
+        [0.8, 0.8],
     )
     for i in range(160):
         h.observe(torch.tensor([i % 7, i % 7]))

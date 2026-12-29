@@ -5,7 +5,9 @@ from steering.branches import Branches, ComparisonSet
 from steering.pulses import Frame
 
 
-def test_a_branch_checks_generated_prefixes_and_ignores_finished_rows() -> None:
+def test_a_branch_checks_generated_prefixes_and_ignores_finished_rows() -> (
+    None
+):
     tokens = torch.tensor(
         [
             [3, 4, 5, 0],
@@ -26,7 +28,7 @@ def test_a_branch_checks_generated_prefixes_and_ignores_finished_rows() -> None:
         Branches.active(tokens[:4], 2, 3, {0})
 
 
-def test_each_question_keeps_a_matched_triplet_and_masks_post_eos_readings() -> None:
+def test_keep_matched_triplets_and_mask_readings_after_eos() -> None:
     tokens = torch.tensor([[2, 3, 7, 0], [2, 3, 0, 0], [2, 3, 8, 1]])
     margins = torch.arange(6).reshape(3, 2).float()
     frames = {
@@ -43,9 +45,13 @@ def test_each_question_keeps_a_matched_triplet_and_masks_post_eos_readings() -> 
         Branches.trace(tokens, frames, {0})
 
 
-def test_only_identical_pre_action_features_can_enter_the_effect_table() -> None:
+def test_only_identical_pre_action_features_can_enter_the_effect_table() -> (
+    None
+):
     states = torch.ones(6, 5)
-    outcomes = torch.tensor([[1.0, 0.0, 0.0], [0.2, 0.2, -0.1], [0.8, 0.4, -0.3]] * 2)
+    outcomes = torch.tensor(
+        [[1.0, 0.0, 0.0], [0.2, 0.2, -0.1], [0.8, 0.4, -0.3]] * 2
+    )
     sample = ComparisonSet.matched(states, outcomes, [1])
     assert sample.states.shape == (1, 5)
     assert sample.effects.shape == (1, 2, 3)

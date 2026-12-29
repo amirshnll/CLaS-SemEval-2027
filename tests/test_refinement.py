@@ -7,9 +7,7 @@ from steering.refinement import Refinement
 from tests.test_joint_policy import study
 
 
-def test_topic_calibration_preserves_predictable_metrics_and_pools_constant_targets() -> (
-    None
-):
+def test_topic_calibration_pools_only_constant_targets() -> None:
     data = study()
     groups = {r.question: str(i // 2) for i, r in enumerate(data.trials)}
     trials = tuple(
@@ -26,7 +24,10 @@ def test_topic_calibration_preserves_predictable_metrics_and_pools_constant_targ
     assert policy.fluency.meaning == 0.6
     assert policy.fluency.fluency == 0.2
     assert policy.fluency.repetition == 0.2
-    assert Refinement.fit(PromptStudy(data.options, trials[::-1]), groups) == policy
+    assert (
+        Refinement.fit(PromptStudy(data.options, trials[::-1]), groups)
+        == policy
+    )
 
 
 def test_calibration_rejects_missing_topics_and_unusable_partitions() -> None:

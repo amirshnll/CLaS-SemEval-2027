@@ -15,7 +15,12 @@ from tests.models import TestModels
 def corpus(path: Path) -> None:
     (path / "en.txt").write_text("First\nSecond\nUnseen\n")
     rows = [
-        {"question_idx": i, "original_prompt": text, "input": text, "output": answer}
+        {
+            "question_idx": i,
+            "original_prompt": text,
+            "input": text,
+            "output": answer,
+        }
         for i, (text, answer) in enumerate(
             [("First", "moja"), ("Second", "mbili"), ("Unseen", "tatu")]
         )
@@ -34,7 +39,9 @@ def training() -> EchoTraining:
     tokenizer.encode.side_effect = lambda text, add_special_tokens: (
         list(range(1, 14)) * (4 if text == "moja" else 6)
     )
-    runtime = Runtime(TestModels.decoder("llama", 32), tokenizer, torch.device("cpu"))
+    runtime = Runtime(
+        TestModels.decoder("llama", 32), tokenizer, torch.device("cpu")
+    )
     return EchoTraining(runtime, Mock(), Precision.FP16, "sw")
 
 
@@ -56,7 +63,9 @@ def test_calibration_keeps_only_training_answers_and_restores_decoder(
     bank.check(["Unseen"])
     with pytest.raises(ValueError, match="overlap"):
         bank.check(["  FIRST "])
-    assert not any(m._forward_hooks for m in trainer.runtime.decoder.model.modules())
+    assert not any(
+        m._forward_hooks for m in trainer.runtime.decoder.model.modules()
+    )
     path = tmp_path / "echo.safetensors"
     bank.save(path)
     loaded = EchoBank.load(path, Precision.FP16, torch.device("cpu"))
@@ -66,13 +75,17 @@ def test_calibration_keeps_only_training_answers_and_restores_decoder(
         EchoBank.load(path, Precision.BF16, torch.device("cpu"))
 
 
-def test_padding_and_batch_boundaries_preserve_the_mean(tmp_path: Path) -> None:
+def test_padding_and_batch_boundaries_preserve_the_mean(
+    tmp_path: Path,
+) -> None:
     corpus(tmp_path)
     trainer = training()
     with patch.object(trainer.detector, "identify", return_value="sw"):
         single = trainer.fit(tmp_path, Corpus(tmp_path), ["en"], 2, batch=1)
         combined = trainer.fit(tmp_path, Corpus(tmp_path), ["en"], 2, batch=2)
-    torch.testing.assert_close(single.vectors, combined.vectors, atol=1e-6, rtol=1e-4)
+    torch.testing.assert_close(
+        single.vectors, combined.vectors, atol=1e-6, rtol=1e-4
+    )
     assert combined.answers == 2 and combined.matches == single.matches
 
 

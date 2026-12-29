@@ -15,17 +15,22 @@ def observation(index: int, scale: float, hit: bool = True) -> Observation:
         True,
         100,
         row,
-        {16: Reading(0.1, scale, scale / 2), 25: Reading(0.0, scale / 4, scale / 8)},
+        {
+            16: Reading(0.1, scale, scale / 2),
+            25: Reading(0.0, scale / 4, scale / 8),
+        },
     )
 
 
-def test_persistence_matches_surviving_questions_and_measures_actual_output_separately() -> (
-    None
-):
+def test_match_surviving_questions_and_measure_output_separately() -> None:
     rows = [observation(i, f) for i in range(3) for f in (1.0, 0.5, 1.5)]
     rows[2] = observation(0, 1.5, False)
-    rows[5] = replace(rows[5], tokens=19, readings={16: Reading(0.1, 1.5, 0.75)})
-    rows[6:] = [replace(x, active=False, tokens=9, readings={}) for x in rows[6:]]
+    rows[5] = replace(
+        rows[5], tokens=19, readings={16: Reading(0.1, 1.5, 0.75)}
+    )
+    rows[6:] = [
+        replace(x, active=False, tokens=9, readings={}) for x in rows[6:]
+    ]
     result = PulseAudit(16).compare(rows[::-1], 1.5)
     assert result.n == 2
     assert result.language == -0.5
@@ -40,7 +45,9 @@ def test_persistence_matches_surviving_questions_and_measures_actual_output_sepa
     assert result.readings[32].downstream is None
 
 
-def test_audit_rejects_repeated_unpaired_and_inconsistent_observations() -> None:
+def test_audit_rejects_repeated_unpaired_and_inconsistent_observations() -> (
+    None
+):
     row = observation(1, 1)
     reduced = observation(1, 0.5)
     for group in (
@@ -53,7 +60,9 @@ def test_audit_rejects_repeated_unpaired_and_inconsistent_observations() -> None
             PulseAudit(16).compare(group, 0.5)
 
 
-def triplet(index: int, margin: float, risk: float, best: float) -> list[Observation]:
+def triplet(
+    index: int, margin: float, risk: float, best: float
+) -> list[Observation]:
     return [
         replace(
             observation(index, f, f == best),
@@ -63,7 +72,7 @@ def triplet(index: int, margin: float, risk: float, best: float) -> list[Observa
     ]
 
 
-def test_matched_histories_count_opposite_actions_without_reusing_a_question() -> None:
+def test_match_opposite_actions_without_reusing_questions() -> None:
     rows = (
         triplet(0, 0.2, 0.95, 0.5)
         + triplet(1, 0.2, 0.1, 1.5)
@@ -78,7 +87,7 @@ def test_matched_histories_count_opposite_actions_without_reusing_a_question() -
     assert contrast == PulseAudit(16).contrast(rows)
 
 
-def test_matching_uses_pre_action_state_without_looking_at_the_best_branch() -> None:
+def test_match_on_pre_action_state_independent_of_winner() -> None:
     rows = triplet(0, 0.1, 0.9, 1.5) + triplet(1, 0.1, 0.2, 0.5)
     contrast = PulseAudit(16).contrast(rows)
     assert contrast.increase_at_high_risk == 1
@@ -86,20 +95,26 @@ def test_matching_uses_pre_action_state_without_looking_at_the_best_branch() -> 
     assert PulseAudit(16).contrast(triplet(0, 0.1, 0.9, 0.5)).matches == []
     with pytest.raises(ValueError):
         PulseAudit(16).contrast(rows[:-1])
-    rows[1] = replace(rows[1], readings={16: Reading(0.9, 0.5, 0.0, 0.03, 0.9)})
+    rows[1] = replace(
+        rows[1], readings={16: Reading(0.9, 0.5, 0.0, 0.03, 0.9)}
+    )
     with pytest.raises(ValueError):
         PulseAudit(16).contrast(rows)
 
 
-def test_matching_respects_the_other_language_margin_and_excludes_risk_ties() -> None:
+def test_matching_respects_language_margin_and_excludes_risk_ties() -> None:
     rows = triplet(0, 0.1, 0.9, 0.5) + triplet(1, 0.1, 0.9, 1.5)
     assert not PulseAudit(16).contrast(rows).matches
     for i in range(3):
-        rows[i] = replace(rows[i], readings={16: Reading(0.1, 0.5, 0.0, 0.7, 0.2)})
+        rows[i] = replace(
+            rows[i], readings={16: Reading(0.1, 0.5, 0.0, 0.7, 0.2)}
+        )
     assert not PulseAudit(16).contrast(rows).matches
 
 
-def test_audit_replays_live_feedback_steps_and_rejects_changed_settings() -> None:
+def test_audit_replays_live_feedback_steps_and_rejects_changed_settings() -> (
+    None
+):
     from steering.effects import EffectModel
     from steering.interpretation import FeedbackAudit
     from tests.test_effects import sample

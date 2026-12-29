@@ -7,16 +7,22 @@ from steering.recurrence import Recurrence
 
 def controller() -> EchoControl:
     axes = torch.tensor([[2.0, 0.0], [1.0, 0.0], [1.0, 0.0]])
-    return EchoControl.build(4, torch.tensor([2.0, 1.0]), axes, [0.5, 0.0, 1.0])
+    return EchoControl.build(
+        4, torch.tensor([2.0, 1.0]), axes, [0.5, 0.0, 1.0]
+    )
 
 
-def test_echo_pressure_is_local_and_preserves_language_and_the_opening() -> None:
+def test_echo_pressure_is_local_and_preserves_language_and_the_opening() -> (
+    None
+):
     h = Recurrence(3, torch.device("cpu"), {0})
     layer = torch.nn.Identity()
     control = controller()
     states = torch.ones(3, 1, 2, dtype=torch.float16)
     with control.attach(layer, h):
-        assert torch.equal(layer(states.expand(-1, 8, -1)), states.expand(-1, 8, -1))
+        assert torch.equal(
+            layer(states.expand(-1, 8, -1)), states.expand(-1, 8, -1)
+        )
         for i in range(160):
             h.observe(torch.tensor([i % 9 + 1, i % 9 + 1, i + 1]))
             updated = layer(states)
@@ -32,7 +38,7 @@ def test_echo_pressure_is_local_and_preserves_language_and_the_opening() -> None
     assert not layer._forward_hooks
 
 
-def test_pressure_detects_partial_echoes_before_twelve_tokens_and_recovers() -> None:
+def test_pressure_tracks_early_partial_echoes_and_recovery() -> None:
     h = Recurrence(3, torch.device("cpu"), set())
     control = controller()
     for i in range(128):

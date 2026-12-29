@@ -11,9 +11,7 @@ from steering.deployment import Deployment
 from steering.parallel import Responses, Schedule
 
 
-def test_learned_echo_control_is_opt_in_and_requires_llama_boundary_generation() -> (
-    None
-):
+def test_echo_control_requires_opt_in_and_llama_boundary() -> None:
     args = [
         "generate",
         "--track",
@@ -61,15 +59,21 @@ def test_llama_boundary_generation_requires_both_adaptive_controls() -> None:
             (Model.LLAMA, controls[:1]),
         ]:
             with pytest.raises(ValueError, match="Llama"):
-                Command.parse([*args, model.value, *flags, "--llama-boundary"]).run()
+                Command.parse(
+                    [*args, model.value, *flags, "--llama-boundary"]
+                ).run()
         run.assert_not_called()
         Command.parse([*args, Model.LLAMA.value, *controls]).run()
         assert run.call_args.kwargs["boundary"] is False
-        Command.parse([*args, Model.LLAMA.value, *controls, "--llama-boundary"]).run()
+        Command.parse(
+            [*args, Model.LLAMA.value, *controls, "--llama-boundary"]
+        ).run()
         assert run.call_args.kwargs["boundary"] is True
 
 
-@pytest.mark.parametrize("enabled,echo", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize(
+    "enabled,echo", [(False, False), (True, False), (True, True)]
+)
 def test_boundary_runs_are_identified_without_changing_answers(
     tmp_path: Path, enabled: bool, echo: bool
 ) -> None:
@@ -134,11 +138,15 @@ def test_fluency_control_requires_llama_and_a_calibrated_bundle() -> None:
         generate.assert_not_called()
         Command.parse([*args, Model.LLAMA.value, *bundle]).run()
         assert generate.call_args.kwargs["fluency"] is True
-        Command.parse([*args, Model.LLAMA.value, *bundle, "--no-llama-fluency"]).run()
+        Command.parse(
+            [*args, Model.LLAMA.value, *bundle, "--no-llama-fluency"]
+        ).run()
         assert generate.call_args.kwargs["fluency"] is False
 
 
-def test_generation_can_explicitly_request_an_adaptive_bundle(tmp_path: Path) -> None:
+def test_generation_can_explicitly_request_an_adaptive_bundle(
+    tmp_path: Path,
+) -> None:
     cmd = Command.parse(
         [
             "generate",

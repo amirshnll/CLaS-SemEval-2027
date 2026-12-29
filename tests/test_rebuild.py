@@ -47,11 +47,20 @@ def test_probe_inventory_is_self_contained(tmp_path: Path) -> None:
         for code in TRACK_LANGS:
             path = tmp_path / name / f"{code}.txt"
             assert len(set(path.read_text().splitlines())) == 4
-    for category, size in (("calibration", 8), ("selection", 12), ("guard", 24)):
-        assert len((tmp_path / category / "en.txt").read_text().splitlines()) == size
+    for category, size in (
+        ("calibration", 8),
+        ("selection", 12),
+        ("guard", 24),
+    ):
+        assert (
+            len((tmp_path / category / "en.txt").read_text().splitlines())
+            == size
+        )
 
 
-def test_rebuild_refuses_existing_components_before_downloading(tmp_path: Path) -> None:
+def test_rebuild_refuses_existing_components_before_downloading(
+    tmp_path: Path,
+) -> None:
     job = Recipe(tmp_path / "empty", tmp_path / "release", 0)
     (job.out / "aya").mkdir(parents=True)
     with pytest.raises(FileExistsError):

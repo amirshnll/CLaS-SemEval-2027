@@ -36,11 +36,14 @@ def test_mixed_directions_match_independent_runs_and_gains(model: str) -> None:
     result = recovery.generate(routes, batch, choices[0], 8, choices=choices)
     for i, (s, t) in enumerate(pairs):
         correction = Correction(rt, profiles, s, t, Prefix(0, 1, states[0, 0]))
-        b = Tokens(ids[i : i + 1], torch.ones_like(ids[i : i + 1]), content[i : i + 1])
+        stop = i + 1
+        b = Tokens(ids[i:stop], torch.ones_like(ids[i:stop]), content[i:stop])
         reference = recovery.generate(correction, b, choices[i], 8)
         assert torch.allclose(result.gains[i], reference.gains[0])
         assert torch.equal(result.tokens[i], reference.tokens[0])
-        assert torch.allclose(routes.difference(0)[i], correction.difference(0))
+        assert torch.allclose(
+            routes.difference(0)[i], correction.difference(0)
+        )
     with pytest.raises(ValueError):
         PairDirections(rt, profiles, (("fr", "fr"),))
     with pytest.raises(ValueError):
@@ -54,6 +57,8 @@ def test_each_escape_preserves_its_own_language_component() -> None:
     result = escape.adjust(states, states, axes)
     assert torch.equal(result.diag(), states.diag())
     for i in range(3):
+        stop = i + 1
         assert torch.allclose(
-            result[i], escape.adjust(states[i : i + 1], states[i : i + 1], axes[i])[0]
+            result[i],
+            escape.adjust(states[i:stop], states[i:stop], axes[i])[0],
         )

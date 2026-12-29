@@ -13,7 +13,9 @@ def decision() -> Intervention:
         2,
         (0.25,) * 10,
         True,
-        Forecast(Trajectory((7, 7, 7), 3, False), Trajectory((6, 5, 4), 0, False)),
+        Forecast(
+            Trajectory((7, 7, 7), 3, False), Trajectory((6, 5, 4), 0, False)
+        ),
     )
 
 
@@ -26,7 +28,7 @@ def test_replay_takes_only_the_opposite_action_on_the_same_rows() -> None:
     ).tolist() == [True, False]
 
 
-def test_compare_predicted_tokens_from_the_decision_time_for_either_action() -> None:
+def test_compare_both_forecasts_from_decision_time() -> None:
     point = decision()
     replay = replace(point, applied=False, forecast=None)
     a = [1, 2, 6, 5, 4, 0]
@@ -60,7 +62,9 @@ def test_skip_rows_without_a_decision_and_stop_comparing_at_eos() -> None:
     with pytest.raises(ValueError):
         ForecastAudit.compare(idle, idle, [1, 2, 3], [1, 2, 4])
     point = decision()
-    forecast = Forecast(Trajectory((7, 7, 7), 3, False), Trajectory((6, 99), 0, True))
+    forecast = Forecast(
+        Trajectory((7, 7, 7), 3, False), Trajectory((6, 99), 0, True)
+    )
     result = ForecastAudit.compare(
         replace(point, forecast=forecast),
         replace(point, applied=False, forecast=None),

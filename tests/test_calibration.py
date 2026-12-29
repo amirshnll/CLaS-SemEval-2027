@@ -39,5 +39,7 @@ class TestCalibrator:
     def test_repeat_runs_each_action_for_each_prefix(self) -> None:
         batch = Tokens(torch.tensor([[1], [2]]), torch.ones(2, 1))
         expanded = Calibrator.branches(batch)
-        assert expanded.ids.flatten().tolist() == [1] * len(Action) + [2] * len(Action)
+        assert expanded.ids.flatten().tolist() == [1] * len(Action) + [
+            2
+        ] * len(Action)
         assert expanded.ids.shape == expanded.mask.shape

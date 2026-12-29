@@ -13,7 +13,13 @@ from steering.sharing import KnowledgeTransfer
 def trials() -> tuple[Portfolio, Profiles]:
     codes = ("de", "en", "ja", "sw", "fa")
     states = torch.tensor(
-        [[[1.0, 0.0]], [[0.0, 1.0]], [[0.0, -1.0]], [[0.01, 0.99]], [[0.1, 0.9]]]
+        [
+            [[1.0, 0.0]],
+            [[0.0, 1.0]],
+            [[0.0, -1.0]],
+            [[0.01, 0.99]],
+            [[0.1, 0.9]],
+        ]
     )
     profiles = Profiles(
         codes,
@@ -36,9 +42,7 @@ def trials() -> tuple[Portfolio, Profiles]:
     ), profiles
 
 
-def test_transfer_uses_strong_same_source_donors_only_when_held_out_error_falls() -> (
-    None
-):
+def test_strong_same_source_donors_must_reduce_held_out_error() -> None:
     base, profiles = trials()
     result = KnowledgeTransfer.fit(base, profiles)
     assert ("de", "sw") in result.links
@@ -48,7 +52,9 @@ def test_transfer_uses_strong_same_source_donors_only_when_held_out_error_falls(
     assert link.after < link.before
     assert ("de", "fa") not in result.links
     assert ("de", "en") not in result.links
-    assert torch.equal(result.portfolio.evidence["de", "en"], base.evidence["de", "en"])
+    assert torch.equal(
+        result.portfolio.evidence["de", "en"], base.evidence["de", "en"]
+    )
     assert not torch.equal(
         result.portfolio.evidence["de", "sw"], base.evidence["de", "sw"]
     )
@@ -74,7 +80,9 @@ def test_donor_cannot_change_a_choice_without_matched_confirmation(
     assert proposal.option != source.option
     path = tmp_path / "routes.json"
 
-    def accepted(before: float, after: float, *, complete: bool = True) -> bool:
+    def accepted(
+        before: float, after: float, *, complete: bool = True
+    ) -> bool:
         rows = [
             {
                 "name": o.name,
@@ -99,7 +107,9 @@ def test_donor_cannot_change_a_choice_without_matched_confirmation(
                 {
                     "model": base.model.value,
                     "revision": base.model.revision,
-                    "routes": {"de_to_sw": {"confirm": rows if complete else rows[:1]}},
+                    "routes": {
+                        "de_to_sw": {"confirm": rows if complete else rows[:1]}
+                    },
                 }
             )
         )

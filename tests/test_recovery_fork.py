@@ -6,9 +6,7 @@ from steering.recovery import Memory
 from steering.recurrence import Recurrence
 
 
-def test_forks_resume_from_the_same_prefix_and_never_advance_the_live_detector() -> (
-    None
-):
+def test_forks_preserve_prefix_and_live_detector_state() -> None:
     history = Recurrence(2, torch.device("cpu"), {99}, early=True)
     for i in range(90):
         history.observe(torch.tensor([i % 3, i % 2 + 5]))
@@ -27,7 +25,7 @@ def test_forks_resume_from_the_same_prefix_and_never_advance_the_live_detector()
     assert not embedding._forward_pre_hooks
 
 
-def test_shadow_steering_carries_running_averages_and_echoes_across_the_split() -> None:
+def test_shadow_steering_retains_running_averages_and_echoes() -> None:
     history = Recurrence(2, torch.device("cpu"), {99})
     axis = torch.tensor([1.0, 0.0, 0.0])
     memory = Memory(history, axis, 0.35, True)
@@ -45,7 +43,9 @@ def test_shadow_steering_carries_running_averages_and_echoes_across_the_split() 
         switches = torch.tensor([False, True])
         with (
             Memory(branch, axis, 0.35, True).attach(low, m.fork(ids)),
-            escape.attach(high, branch, axis, state=e.fork(ids), enabled=switches),
+            escape.attach(
+                high, branch, axis, state=e.fork(ids), enabled=switches
+            ),
         ):
             for i in range(72, 81):
                 branch.observe(torch.tensor([1, 1]))

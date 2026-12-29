@@ -17,14 +17,19 @@ class TestExperiment:
             pytest.skip("CUDA device unavailable")
         model = Model.SMOKE
         processor = Runtime.load(
-            model.value, model.revision, Precision.FP16, torch.device("cuda", device)
+            model.value,
+            model.revision,
+            Precision.FP16,
+            torch.device("cuda", device),
         )
         root = tmp_path / "training"
         root.mkdir()
         (root / "en.txt").write_text(
             "the red door\nthe small house\nthe old tree\nthe green tea\n"
         )
-        (root / "fa.txt").write_text("در قرمز\nخانه کوچک\nدرخت کهنه\nچای سبز\n")
+        (root / "fa.txt").write_text(
+            "در قرمز\nخانه کوچک\nدرخت کهنه\nچای سبز\n"
+        )
         questions = tmp_path / "questions"
         questions.mkdir()
         (questions / "en.txt").write_text(
@@ -61,4 +66,6 @@ class TestExperiment:
 
     def test_official_mode_rejects_truncation(self) -> None:
         with pytest.raises(ValueError):
-            Settings(Model.AYA, Precision.BF16, Track("t2"), 2).validate_limit(4)
+            Settings(Model.AYA, Precision.BF16, Track("t2"), 2).validate_limit(
+                4
+            )

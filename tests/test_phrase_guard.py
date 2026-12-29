@@ -18,7 +18,9 @@ def guard() -> PhraseGuard:
     return PhraseGuard(words, 5, 0.4)
 
 
-def test_anticipates_repeated_words_without_reporting_a_completed_cycle() -> None:
+def test_anticipates_repeated_words_without_reporting_a_completed_cycle() -> (
+    None
+):
     history = recorded([2, 3, 4, 5, 6, 21, 9, 2, 3, 4, 5, 6])
     history.active[1] = False
     assert guard().delays(history).tolist() == [7, 0]
@@ -28,12 +30,18 @@ def test_anticipates_repeated_words_without_reporting_a_completed_cycle() -> Non
 
 def test_ignores_subwords_padding_and_incomplete_contexts() -> None:
     assert not guard().delays(recorded([3, 4, 5, 6, 21, 3, 4, 5, 6])).any()
-    assert not guard().delays(recorded([2, 3, 4, 5, 6, 7, 2, 3, 4, 5, 6])).any()
+    assert (
+        not guard().delays(recorded([2, 3, 4, 5, 6, 7, 2, 3, 4, 5, 6])).any()
+    )
     assert not guard().delays(recorded([21] * 4)).any()
 
 
-def test_nearest_complete_match_survives_fork_without_disturbing_parent() -> None:
-    history = recorded([2, 3, 4, 5, 6, 21, 9, 2, 3, 4, 5, 6, 22, 2, 3, 4, 5, 6])
+def test_nearest_complete_match_survives_fork_without_disturbing_parent() -> (
+    None
+):
+    history = recorded(
+        [2, 3, 4, 5, 6, 21, 9, 2, 3, 4, 5, 6, 22, 2, 3, 4, 5, 6]
+    )
     branch = history.fork(torch.tensor([1, 0, 1]))
     assert guard().delays(branch).tolist() == [6, 6, 6]
     branch.observe(torch.tensor([8, 8, 8]))
@@ -50,8 +58,12 @@ def test_only_subtracts_shared_activity_with_a_bounded_fraction() -> None:
     )
 
 
-@pytest.mark.parametrize("span,strength", [(1, 0.5), (13, 0.5), (5, -1.0), (5, 1.1)])
-def test_invalid_phrase_control_is_rejected(span: int, strength: float) -> None:
+@pytest.mark.parametrize(
+    "span,strength", [(1, 0.5), (13, 0.5), (5, -1.0), (5, 1.1)]
+)
+def test_invalid_phrase_control_is_rejected(
+    span: int, strength: float
+) -> None:
     with pytest.raises(ValueError):
         PhraseGuard(guard().words, span, strength)
     with pytest.raises(ValueError):

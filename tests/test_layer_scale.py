@@ -21,7 +21,9 @@ def feedback() -> TokenControl:
 
 
 @torch.inference_mode()
-def test_mixed_layers_share_one_scale_per_token_without_sharing_feedback() -> None:
+def test_mixed_layers_share_one_scale_per_token_without_sharing_feedback() -> (
+    None
+):
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(19)
         pairs, batch, _ = example()
@@ -39,7 +41,10 @@ def test_mixed_layers_share_one_scale_per_token_without_sharing_feedback() -> No
                 updates = pairs.difference(i) * torch.eye(2)[i, :, None]
                 stack.enter_context(
                     policy.stream(
-                        decoder.layer(i).block, history, updates, feedback=reference
+                        decoder.layer(i).block,
+                        history,
+                        updates,
+                        feedback=reference,
                     )
                 )
             expected = decoder.generate(batch, 40)
@@ -52,7 +57,12 @@ def test_mixed_layers_share_one_scale_per_token_without_sharing_feedback() -> No
             ),
         ):
             actual = policy.generate(
-                pairs, batch, options[0], 40, choices=options, feedback=candidate
+                pairs,
+                batch,
+                options[0],
+                40,
+                choices=options,
+                feedback=candidate,
             )
     assert torch.equal(actual.tokens, expected)
     assert torch.equal(reference.total, candidate.total)
@@ -61,7 +71,9 @@ def test_mixed_layers_share_one_scale_per_token_without_sharing_feedback() -> No
 
 
 @torch.inference_mode()
-def test_forecast_branches_have_independent_scales_and_leave_no_hooks() -> None:
+def test_forecast_branches_have_independent_scales_and_leave_no_hooks() -> (
+    None
+):
     pairs, batch, _ = example()
     decoder = pairs.runtime.decoder
     embedding = decoder.model.get_submodule("model.embed_tokens")
@@ -71,12 +83,20 @@ def test_forecast_branches_have_independent_scales_and_leave_no_hooks() -> None:
     escape = Escape(0.7)
     with escape.attach(decoder.layer(0).block, history, axis) as state:
         continuation = Continuation(
-            policy, {0: axis, 1: pairs.difference(1)}, None, escape, axis, state
+            policy,
+            {0: axis, 1: pairs.difference(1)},
+            None,
+            escape,
+            axis,
+            state,
         )
     with patch.object(FluentRecovery, "scale", wraps=policy.scale) as scale:
         for rows in (torch.tensor([0, 0]), torch.tensor([1, 1])):
             branch = history.fork(rows)
-            with branch.track(embedding), continuation.resume(decoder, branch, rows):
+            with (
+                branch.track(embedding),
+                continuation.resume(decoder, branch, rows),
+            ):
                 decoder.logits(batch)
     assert scale.call_count == 2
     assert all(

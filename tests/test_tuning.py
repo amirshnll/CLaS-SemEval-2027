@@ -35,7 +35,9 @@ def test_opt_in_and_disjoint_training_windows() -> None:
     assert args.offset == 64
     window = Windows(64, 64)
     assert window.sizes == (16, 64)
-    assert window.take([str(i) for i in range(130)]) == [str(i) for i in range(64, 128)]
+    assert window.take([str(i) for i in range(130)]) == [
+        str(i) for i in range(64, 128)
+    ]
     with pytest.raises(ValueError):
         window.take(["a", "b"])
     with pytest.raises(ValueError):
@@ -45,7 +47,8 @@ def test_opt_in_and_disjoint_training_windows() -> None:
 def result(layer: int, hits: int) -> Ranking:
     row = Fidelity(0.94, 0.12, 0.0, 0.0, False)
     return Ranking(
-        Setting(layer, 16, 1.0, 4), tuple(Assessment(i < hits, row) for i in range(10))
+        Setting(layer, 16, 1.0, 4),
+        tuple(Assessment(i < hits, row) for i in range(10)),
     )
 
 

@@ -9,14 +9,18 @@ from steering.response_effect import Observation
 from tests.test_echo_training import corpus, training
 
 
-def test_translations_share_a_holdout_even_when_reordered(tmp_path: Path) -> None:
+def test_translations_share_a_holdout_even_when_reordered(
+    tmp_path: Path,
+) -> None:
     for code in ("en", "fr"):
         (tmp_path / f"{code}.txt").write_text(
             "".join(f"{code}{i}\n" for i in range(70))
         )
     buckets = Partitions.from_questions(Corpus(tmp_path), ("en", "fr"))
     for i in range(40):
-        assert buckets.select(f"  EN{i} ") == buckets.select(f"fr{i}") == i // 10
+        assert (
+            buckets.select(f"  EN{i} ") == buckets.select(f"fr{i}") == i // 10
+        )
     assert buckets.select("en40") is None
     assert buckets.select("new question") is None
     assert all(len(b) == 20 for b in buckets.held)

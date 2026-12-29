@@ -16,7 +16,9 @@ def plan() -> ImpactPlan:
     rows = tuple(sample(i) for i in range(300))
     settings = data.options
     labels = tuple(
-        Label(o, r, True, j == 0) for j, o in enumerate(settings[:2]) for r in rows
+        Label(o, r, True, j == 0)
+        for j, o in enumerate(settings[:2])
+        for r in rows
     )
     return replace(
         trained(),
@@ -29,9 +31,7 @@ def plan() -> ImpactPlan:
     )
 
 
-def test_identical_repetition_and_quality_predictions_can_have_opposite_language_effects() -> (
-    None
-):
+def test_equal_echo_and_quality_can_have_opposite_language_effects() -> None:
     config = plan()
     adaptive = config.adaptation
     assert adaptive is not None
@@ -41,11 +41,15 @@ def test_identical_repetition_and_quality_predictions_can_have_opposite_language
     assert result.allow().tolist() == [True, False, False]
     assert result.supported.tolist() == [True, True, False]
     assert result.effects[:2, 5:].tolist() == [[1.0, 1.0], [1.0, 0.0]]
-    assert result.effects[0, :5].tolist() == pytest.approx(config.rows[0].effects)
-    assert not rule.estimate(features + 100, adaptive.study.options).allow().any()
+    assert result.effects[0, :5].tolist() == pytest.approx(
+        config.rows[0].effects
+    )
+    assert (
+        not rule.estimate(features + 100, adaptive.study.options).allow().any()
+    )
 
 
-def test_calibration_roundtrip_checks_question_boundaries_and_action_identity() -> None:
+def test_calibration_roundtrip_checks_questions_and_actions() -> None:
     config = plan()
     assert config.adaptation is not None
     record = json.loads(json.dumps(config.route()))["impact"]

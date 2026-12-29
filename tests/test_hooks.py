@@ -49,7 +49,9 @@ class TestCausalPatch:
         block = Block()
         x = torch.ones(2, 3, 4)
         with Patch(
-            block.get_submodule("mlp.down_proj"), torch.tensor([1]), torch.zeros(2, 4)
+            block.get_submodule("mlp.down_proj"),
+            torch.tensor([1]),
+            torch.zeros(2, 4),
         ).apply():
             result = block(x)
         assert result[0, -1].tolist() == [3.0, 1.0, 3.0, 3.0]
@@ -58,7 +60,9 @@ class TestCausalPatch:
     def test_single_pulse_and_cleanup(self) -> None:
         block = Block()
         x = torch.ones(2, 3, 4)
-        with Edit(block, lambda states: torch.ones_like(states), once=True).apply():
+        with Edit(
+            block, lambda states: torch.ones_like(states), once=True
+        ).apply():
             assert torch.equal(block(x)[:, -1], torch.full((2, 4), 4.0))
             assert torch.equal(block(x), 3 * x)
         assert torch.equal(block(x), 3 * x)

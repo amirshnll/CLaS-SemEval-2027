@@ -18,9 +18,7 @@ class PulseProbe(ImpactProbe):
         return first.new_tensor([True, False])
 
 
-def test_a_semantic_pulse_decays_on_accepted_rows_and_never_grants_later_lexical_edits() -> (
-    None
-):
+def test_accepted_semantic_pulse_decays_and_blocks_lexical_edits() -> None:
     h = Recurrence(2, torch.device("cpu"), {99})
     axis = torch.tensor([1.0, 0.0])
     block = nn.Identity()
@@ -35,13 +33,16 @@ def test_a_semantic_pulse_decays_on_accepted_rows_and_never_grants_later_lexical
             assert torch.equal(y[1], x[1])
             changes.append(float((x[0] - y[0]).norm()))
         assert h.lag.tolist() == [1, 1]
-        assert [i + 1 for i, c in enumerate(changes) if c > 0] == [72, 73, 74, 75]
+        assert [i + 1 for i, c in enumerate(changes) if c > 0] == [
+            72,
+            73,
+            74,
+            75,
+        ]
         assert changes[71] > changes[72] > changes[73] > changes[74]
 
 
-def test_forked_treatment_resumes_the_pulse_but_control_and_finished_rows_do_not() -> (
-    None
-):
+def test_only_active_treatment_forks_resume_the_pulse() -> None:
     h = Recurrence(2, torch.device("cpu"), {99})
     axis = torch.tensor([1.0, 0.0])
     block, shadow = nn.Identity(), nn.Identity()

@@ -13,7 +13,9 @@ from steering.response_effect import Observation
 from steering.sharing import Confirmation, VerifiedPortfolio
 
 
-def test_direction_pack_recovers_all_active_coordinates(tmp_path: Path) -> None:
+def test_direction_pack_recovers_all_active_coordinates(
+    tmp_path: Path,
+) -> None:
     p = Profiles(
         ("en", "sw"),
         torch.randn(2, 22, 4),
@@ -40,7 +42,9 @@ def test_direction_pack_recovers_all_active_coordinates(tmp_path: Path) -> None:
         Directions.load(path, Model.AYA, torch.device("cpu"))
 
 
-def test_route_pack_keeps_confirmation_and_overlap_guard(tmp_path: Path) -> None:
+def test_route_pack_keeps_confirmation_and_overlap_guard(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "routes.safetensors"
     pair = ("en", "sw")
     opts = (Option("stream", 16, 1.0), Option("stream", 20, 2.0))

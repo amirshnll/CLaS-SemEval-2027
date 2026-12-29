@@ -23,9 +23,15 @@ def test_window_aligned_with_the_last_labels() -> None:
 
 
 def test_masked_loss_averages_token_costs_for_each_sentence() -> None:
-    window = PredictionWindow.build([[1, 0, 1], [0, 1, 0]], torch.device("cpu"), 0, 2)
-    logits = torch.tensor([[[2.0, -1.0], [-1.0, 2.0]], [[2.0, -1.0], [-1.0, 2.0]]])
-    assert window.loss(logits).tolist() == pytest.approx([0.048587, 3.048587], abs=1e-5)
+    window = PredictionWindow.build(
+        [[1, 0, 1], [0, 1, 0]], torch.device("cpu"), 0, 2
+    )
+    logits = torch.tensor(
+        [[[2.0, -1.0], [-1.0, 2.0]], [[2.0, -1.0], [-1.0, 2.0]]]
+    )
+    assert window.loss(logits).tolist() == pytest.approx(
+        [0.048587, 3.048587], abs=1e-5
+    )
 
 
 def test_controls_preserve_layer_counts_and_exclude_selected_neurons() -> None:
@@ -45,13 +51,23 @@ def test_controls_preserve_layer_counts_and_exclude_selected_neurons() -> None:
         assert tuple(c for c in random if c.layer == 3) == masks[f"p{i}"]
 
 
-def test_archive_keeps_train_and_test_sentences_separate(tmp_path: Path) -> None:
+def test_archive_keeps_train_and_test_sentences_separate(
+    tmp_path: Path,
+) -> None:
     file = tmp_path / "archive.tar"
     with tarfile.open(file, "w") as archive:
-        for split, text in (("dev", "rain\nsun\n"), ("devtest", "rain\ncloud\n")):
-            entry = tarfile.TarInfo(f"./flores200_dataset/{split}/eng_Latn.{split}")
+        for split, text in (
+            ("dev", "rain\nsun\n"),
+            ("devtest", "rain\ncloud\n"),
+        ):
+            entry = tarfile.TarInfo(
+                f"./flores200_dataset/{split}/eng_Latn.{split}"
+            )
             entry.size = len(text)
             archive.addfile(entry, BytesIO(text.encode()))
     with tarfile.open(file) as archive:
         assert AlignedSentences.lines(archive, "en", "dev") == ["rain", "sun"]
-        assert AlignedSentences.lines(archive, "en", "devtest") == ["rain", "cloud"]
+        assert AlignedSentences.lines(archive, "en", "devtest") == [
+            "rain",
+            "cloud",
+        ]

@@ -49,7 +49,9 @@ def test_fitting_rejects_nonfinite_or_insufficient_paired_outcomes() -> None:
         EffectModel.read({"center": []}, torch.device("cpu"))
 
 
-def test_explanations_distinguish_abstention_from_a_weaker_second_choice() -> None:
+def test_explanations_distinguish_abstention_from_a_weaker_second_choice() -> (
+    None
+):
     data = sample()
     model = EffectModel.fit(data)
     states = data.states[[0, -1]]
@@ -68,7 +70,7 @@ def test_explanations_distinguish_abstention_from_a_weaker_second_choice() -> No
     ]
 
 
-def test_feedback_explains_each_blocked_action_without_changing_the_policy() -> None:
+def test_feedback_explains_blocked_actions_without_changing_policy() -> None:
     data = sample()
     data.effects[:, :, 0] = 0.6
     data.effects[:, 0, 1] = -0.5
@@ -79,11 +81,15 @@ def test_feedback_explains_each_blocked_action_without_changing_the_policy() -> 
     data.effects[:, :, 1:] = 0
     uncertain = EffectModel.fit(data)
     uncertain.error.fill_(0.7)
-    assert uncertain.predict(data.states[:1]).reasons() == [("uncertain", "uncertain")]
+    assert uncertain.predict(data.states[:1]).reasons() == [
+        ("uncertain", "uncertain")
+    ]
     assert uncertain.multipliers(data.states[:1]).item() == 1.0
 
 
-def test_uncertainty_tracks_the_mean_gain_across_independent_questions() -> None:
+def test_uncertainty_tracks_the_mean_gain_across_independent_questions() -> (
+    None
+):
     states = torch.zeros(84, 5)
     responses = torch.zeros(84, 2, 3)
     ids = torch.arange(28).repeat(3)

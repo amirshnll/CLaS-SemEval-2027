@@ -29,7 +29,15 @@ def test_combines_answer_start_and_content_contrasts() -> None:
     a = torch.tensor([[1.0, 0.0]]).repeat(4, 1)
     b = torch.tensor([[0.0, 2.0]]).repeat(4, 1)
     bank = Directions({5: zero}, {5: a}, {}, {5: b})
-    assert bank.prefix(Setting(5, 4, 2.0, 3, mix=1.0)).vector.tolist() == [0.0, 4.0]
-    assert bank.prefix(Setting(5, 4, 2.0, 3, mix=0.5)).vector.tolist() == [1.0, 2.0]
+    assert bank.prefix(Setting(5, 4, 2.0, 3, mix=1.0)).vector.tolist() == [
+        0.0,
+        4.0,
+    ]
+    assert bank.prefix(Setting(5, 4, 2.0, 3, mix=0.5)).vector.tolist() == [
+        1.0,
+        2.0,
+    ]
     with pytest.raises(ValueError):
-        Directions({5: zero}, {5: a}, {}).prefix(Setting(5, 4, 2.0, 3, mix=1.0))
+        Directions({5: zero}, {5: a}, {}).prefix(
+            Setting(5, 4, 2.0, 3, mix=1.0)
+        )

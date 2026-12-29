@@ -16,7 +16,9 @@ def estimates() -> AnswerModel:
     pairs = tuple(Coverage("ja").pairs)
     weights = torch.zeros(len(pairs) + 2, 4)
     for i, (s, t) in enumerate(pairs):
-        weights[2 + i] = (0.12 if s == "fa" else 0.0) + (0.1 if t == "de" else 0.0)
+        weights[2 + i] = (0.12 if s == "fa" else 0.0) + (
+            0.1 if t == "de" else 0.0
+        )
     return AnswerModel(
         Model.LLAMA,
         Precision.FP16,
@@ -47,7 +49,9 @@ def test_fill_all_three_destinations_without_moving_known_estimates(
     assert len(model.pairs) == 200
     path = tmp_path / "expanded.safetensors"
     expanded.save(path)
-    restored = AnswerModel.load(path, model.model, model.precision, torch.device("cpu"))
+    restored = AnswerModel.load(
+        path, model.model, model.precision, torch.device("cpu")
+    )
     questions = [
         Prompt("fa", "de", "q"),
         Prompt("sw", "de", "q"),

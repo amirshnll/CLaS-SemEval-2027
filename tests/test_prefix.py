@@ -29,11 +29,15 @@ class TestPrefix:
         stored = PlanStore(tmp_path)
         key = Identity("x", "a" * 40, "en", "fa", "fp16")
         prefix = Prefix(2, 3, torch.ones(2), 0.5)
-        options = Alternatives(torch.rand(4, 2), LanguageProbe(torch.ones(2), 0.0), 1)
+        options = Alternatives(
+            torch.rand(4, 2), LanguageProbe(torch.ones(2), 0.0), 1
+        )
         policy = Policy.fit(
             torch.ones(2, 6), torch.zeros(2), torch.zeros(2, len(Action))
         )
-        plan = Plan(0, Actuator(options, Protection(torch.empty(0, 2))), policy, prefix)
+        plan = Plan(
+            0, Actuator(options, Protection(torch.empty(0, 2))), policy, prefix
+        )
         stored.save(key, plan)
         copy = stored.load(key, torch.device("cpu"))
         assert copy.prefix is not None
@@ -41,9 +45,13 @@ class TestPrefix:
         assert copy.prefix.context == 0.5
         assert copy.prefix.steps == 3 and copy.prefix.layer == 2
 
-    def test_selection_rejects_repeated_output_and_prefers_lower_cost(self) -> None:
+    def test_selection_rejects_repeated_output_and_prefers_lower_cost(
+        self,
+    ) -> None:
         scores = Search.score(
-            torch.tensor([[[1, 2, 1, 2], [4, 4, 4, 4], [4, 5, 6, 7], [4, 5, 6, 7]]]),
+            torch.tensor(
+                [[[1, 2, 1, 2], [4, 4, 4, 4], [4, 5, 6, 7], [4, 5, 6, 7]]]
+            ),
             torch.tensor([0.0, -1.0, -1.0, 0.0, 1.0, 1.0, 1.0, 1.0]),
             0,
             torch.tensor([0.0, 1.0, 1.0, 2.0]),
@@ -53,7 +61,9 @@ class TestPrefix:
         assert scores[0] == 0
 
     def test_controller_yields_to_prefix(self) -> None:
-        options = Alternatives(torch.rand(4, 2), LanguageProbe(torch.ones(2), 0.0), 1)
+        options = Alternatives(
+            torch.rand(4, 2), LanguageProbe(torch.ones(2), 0.0), 1
+        )
         actuator = Actuator(options, Protection(torch.empty(0, 2)))
         controller = Controller(actuator, None, Action.DIFFMEAN, skip=2)
         x = torch.ones(1, 2)
@@ -72,7 +82,9 @@ class TestPrefix:
 
         monkeypatch.setattr(decoder, "generate", generate)
         search = Search(
-            decoder, torch.tensor([0.0, -1.0, -1.0, 1.0, 1.0]), strengths=(0.0, 1.0)
+            decoder,
+            torch.tensor([0.0, -1.0, -1.0, 1.0, 1.0]),
+            strengths=(0.0, 1.0),
         )
         first = Tokens(torch.zeros(2, 1, dtype=torch.long), torch.ones(2, 1))
         last = Tokens(torch.ones(1, 1, dtype=torch.long), torch.ones(1, 1))

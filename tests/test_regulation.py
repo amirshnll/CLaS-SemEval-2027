@@ -44,12 +44,13 @@ def test_bad_tradeoff_rolls_back_even_when_one_objective_improves(
         Trial.decide(48, observed, second)
 
 
-def test_memory_reuses_embeddings_for_per_answer_feedback_and_isolates_previews() -> (
-    None
-):
+def test_memory_reuses_answer_embeddings_and_isolates_previews() -> None:
     detector, runtime, encoder = Mock(), Mock(), Mock()
     detector.identify.side_effect = ["de", "sw"]
-    runtime.decode.return_value = ["Eine Antwort auf Deutsch", "maji mengi " * 7]
+    runtime.decode.return_value = [
+        "Eine Antwort auf Deutsch",
+        "maji mengi " * 7,
+    ]
     encoder.encode.return_value = torch.eye(2)
     estimates = [Expectation(0.9, 0.9, 0.9, 0.1)] * 3
     vectors = torch.eye(2)[[0, 0, 1]]
@@ -85,7 +86,9 @@ def test_no_language_rescue_from_numbers_and_punctuation_alone() -> None:
     detector, runtime, encoder = Mock(), Mock(), Mock()
     runtime.decode.return_value = ["12.5 + 56 = 68.5"]
     encoder.encode.return_value = torch.eye(1)
-    loop = Regulator(("sw",), torch.eye(1), [Expectation(0.9, 0.9, 0.2, 0.1)], detector)
+    loop = Regulator(
+        ("sw",), torch.eye(1), [Expectation(0.9, 0.9, 0.2, 0.1)], detector
+    )
     memory = SemanticMemory(runtime, encoder, 1, compact=True, regulator=loop)
     h = Recurrence(1, torch.device("cpu"), set())
     for i in range(24):
@@ -101,7 +104,10 @@ def test_no_language_rescue_from_numbers_and_punctuation_alone() -> None:
         ("unk", "Calculated pressure 0.1 to 0.2 bar (1.5 to 3 psi)"),
         (
             "en",
-            "Transport routes and ports. Several transport routes and ports are nearby.",
+            (
+                "Transport routes and ports. "
+                "Several transport routes and ports are nearby."
+            ),
         ),
     ],
 )
@@ -110,7 +116,9 @@ def test_uncertain_language_and_isolated_headings_do_not_trigger_corrections(
 ) -> None:
     detector = Mock()
     detector.identify.return_value = label
-    loop = Regulator(("en",), torch.eye(1), [Expectation(0.9, 0.9, 0.8, 0.1)], detector)
+    loop = Regulator(
+        ("en",), torch.eye(1), [Expectation(0.9, 0.9, 0.8, 0.1)], detector
+    )
     history = Recurrence(1, torch.device("cpu"), set())
     for i in range(24):
         history.observe(torch.tensor([i]))

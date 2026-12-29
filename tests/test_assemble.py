@@ -28,10 +28,15 @@ class TestAssembly:
     ) -> None:
         bundle = self.build(tmp_path)
         base = Prefix(4, 3, torch.ones(8))
-        for model, store in ((Model.LLAMA, bundle.llama), (Model.AYA, bundle.aya)):
+        for model, store in (
+            (Model.LLAMA, bundle.llama),
+            (Model.AYA, bundle.aya),
+        ):
             for s, t in bundle.coverage.pairs:
                 store.save_prefix(model.identity(s, t, "fp16"), base)
-        special = Specialist(Model.LLAMA, "en", "ja", PlanStore(tmp_path / "override"))
+        special = Specialist(
+            Model.LLAMA, "en", "ja", PlanStore(tmp_path / "override")
+        )
         key = Model.LLAMA.identity("en", "ja", "fp16")
         special.store.save_prefix(
             key, Prefix(7, 1, torch.ones(8), 0.0, torch.ones(4, 8))
@@ -41,17 +46,23 @@ class TestAssembly:
         rows = json.loads((out.root / "manifest.json").read_text())
         assert len(rows) == 400
         assert sum(r["transition"] for r in rows.values()) == 1
-        assert out.path(key).read_bytes() == special.store.path(key).read_bytes()
+        assert (
+            out.path(key).read_bytes() == special.store.path(key).read_bytes()
+        )
         aya = Model.AYA.identity("en", "ja", "fp16")
         assert out.path(aya).read_bytes() == bundle.aya.path(aya).read_bytes()
         for relative, row in rows.items():
             assert (
                 row["sha256"]
-                == hashlib.sha256((out.root / relative).read_bytes()).hexdigest()
+                == hashlib.sha256(
+                    (out.root / relative).read_bytes()
+                ).hexdigest()
             )
         with pytest.raises(FileExistsError):
             bundle.build(out.root, [])
-        assert out.path(key).read_bytes() == special.store.path(key).read_bytes()
+        assert (
+            out.path(key).read_bytes() == special.store.path(key).read_bytes()
+        )
 
     def test_rejects_repeated_or_unused_routes(self, tmp_path: Path) -> None:
         bundle = self.build(tmp_path)
@@ -63,7 +74,9 @@ class TestAssembly:
             bundle.build(tmp_path / "out", [invalid])
         assert not (tmp_path / "out").exists()
 
-    def test_failed_checks_leave_no_partial_release(self, tmp_path: Path) -> None:
+    def test_failed_checks_leave_no_partial_release(
+        self, tmp_path: Path
+    ) -> None:
         bundle = self.build(tmp_path)
         first, second = bundle.coverage.pairs[:2]
         prefix = Prefix(3, 1, torch.zeros(8))

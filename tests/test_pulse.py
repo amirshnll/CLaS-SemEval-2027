@@ -7,7 +7,9 @@ from steering.prefix import Prefix, PulseBatch
 
 
 class TestPulse:
-    def test_isolates_prompt_positions_and_respects_each_duration(self) -> None:
+    def test_isolates_prompt_positions_and_respects_each_duration(
+        self,
+    ) -> None:
         block = nn.Identity()
         batch = Tokens(
             torch.ones(1, 4, dtype=torch.long),
@@ -27,7 +29,10 @@ class TestPulse:
             assert active[0, 1].tolist() == [1.0, -1.0]
             assert not active[1, 1].any()
             assert active[:, -1].tolist() == [[2.0, -2.0], [1.0, 1.0]]
-            assert block(original[:, :1])[:, 0].tolist() == [[0.0, 0.0], [1.0, 1.0]]
+            assert block(original[:, :1])[:, 0].tolist() == [
+                [0.0, 0.0],
+                [1.0, 1.0],
+            ]
             assert not block(original[:, :1]).any()
         assert not original.any()
         assert not block(original).any()
@@ -40,7 +45,9 @@ class TestPulse:
     def test_batched_search_cannot_confuse_layers(self) -> None:
         batch = Tokens(torch.ones(2, 1, dtype=torch.long), torch.ones(2, 1))
         with pytest.raises(ValueError, match="layer"):
-            PulseBatch.expand(batch, [Prefix(i, 2, torch.ones(2)) for i in (0, 1)])
+            PulseBatch.expand(
+                batch, [Prefix(i, 2, torch.ones(2)) for i in (0, 1)]
+            )
 
     def test_offsets_ignore_the_template_and_left_padding(self) -> None:
         offsets = torch.tensor(
@@ -49,7 +56,9 @@ class TestPulse:
                 [[0, 0], [0, 0], [0, 1], [1, 4], [4, 6]],
             ]
         )
-        mask = Tokens.question_mask(["abXYZcdXYZ", "!foo??"], ["XYZ", "foo"], offsets)
+        mask = Tokens.question_mask(
+            ["abXYZcdXYZ", "!foo??"], ["XYZ", "foo"], offsets
+        )
         assert mask.tolist() == [
             [False, False, False, False, True],
             [False, False, False, True, False],

@@ -27,7 +27,9 @@ def test_cues_are_required_only_for_the_filtered_preview() -> None:
     model = monitor().model
     with pytest.raises(ValueError):
         ExitController(model, policy)
-    cues = TokenCues.build([" aber"] * len(model.table), model.table[:, 0], "de", "sw")
+    cues = TokenCues.build(
+        [" aber"] * len(model.table), model.table[:, 0], "de", "sw"
+    )
     control = ExitController(model, policy, cues)
     assert control.ahead is not None
     assert control.ahead.preview.cues is cues
@@ -35,7 +37,9 @@ def test_cues_are_required_only_for_the_filtered_preview() -> None:
         ExitController(model, ExitPolicy(), cues)
     with pytest.raises(ValueError):
         ExitController(
-            model, policy, TokenCues.build([" aber"], torch.ones(1), "de", "sw")
+            model,
+            policy,
+            TokenCues.build([" aber"], torch.ones(1), "de", "sw"),
         )
 
 
@@ -45,7 +49,9 @@ def book(path: Path, floor: float = 0.4, /, **updates: object) -> RouteBook:
     state = (
         asdict(key)
         | {
-            "questions": Examples([f"q{i}" for i in range(28)], []).fingerprints(),
+            "questions": Examples(
+                [f"q{i}" for i in range(28)], []
+            ).fingerprints(),
             "prior": 0.2,
             "probe": monitor().model.export(),
         }
@@ -62,9 +68,18 @@ def book(path: Path, floor: float = 0.4, /, **updates: object) -> RouteBook:
     )
 
 
-def test_only_matching_continuous_recovery_can_use_a_forecast(tmp_path: Path) -> None:
+def test_only_matching_continuous_recovery_can_use_a_forecast(
+    tmp_path: Path,
+) -> None:
     routes = book(tmp_path)
-    for field in ("model", "revision", "precision", "source", "target", "questions"):
+    for field in (
+        "model",
+        "revision",
+        "precision",
+        "source",
+        "target",
+        "questions",
+    ):
         with pytest.raises(ValueError):
             book(tmp_path, **{field: "invalid"})
     with pytest.raises(ValueError):
@@ -82,7 +97,9 @@ def test_only_matching_continuous_recovery_can_use_a_forecast(tmp_path: Path) ->
         recipe.build(torch.device("cpu"), 120, [" Q1 "])
 
 
-def test_horizon_routes_require_cues_and_accept_a_base_plan(tmp_path: Path) -> None:
+def test_horizon_routes_require_cues_and_accept_a_base_plan(
+    tmp_path: Path,
+) -> None:
     from typing import cast
 
     pair = ("de", "sw")
@@ -102,7 +119,9 @@ def test_horizon_routes_require_cues_and_accept_a_base_plan(tmp_path: Path) -> N
     }
     route["exit"]["policy"] = policy
     path.write_text(json.dumps(data))
-    routes = RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "predictive")
+    routes = RouteBook.read(
+        path, Model.LLAMA, Precision.FP16, [pair], "predictive"
+    )
     assert routes.forecasts[pair].policy.horizon == 8
     assert ExitPolicy().horizon == 1
     for width in [True, 0, 2, 5, 8.5, 17]:
@@ -114,7 +133,7 @@ def test_horizon_routes_require_cues_and_accept_a_base_plan(tmp_path: Path) -> N
 
 @torch.inference_mode()
 @pytest.mark.parametrize("method", ["base", "fixed"])
-def test_multistep_controller_is_installed_before_steering_and_resets_each_batch(
+def test_multistep_precedes_steering_and_resets_per_batch(
     method: str,
 ) -> None:
     from steering.cues import TokenCues
@@ -145,7 +164,8 @@ def test_multistep_controller_is_installed_before_steering_and_resets_each_batch
         assert torch.equal(actual.tokens, expected.tokens)
         assert len(control.readings()) == count
         assert not any(
-            m._forward_hooks or m._forward_pre_hooks for m in decoder.model.modules()
+            m._forward_hooks or m._forward_pre_hooks
+            for m in decoder.model.modules()
         )
 
 

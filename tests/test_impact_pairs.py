@@ -23,7 +23,9 @@ def test_each_question_keeps_a_control_and_an_independent_treatment() -> None:
     h = Recurrence(4, torch.device("cpu"), {0})
     block = torch.nn.Identity()
     state = torch.tensor([[[2.0, 4.0]]] * 4)
-    with Escape(0.7, min_matches=16).attach(block, h, torch.tensor([1.0, 0.0]), probe):
+    with Escape(0.7, min_matches=16).attach(
+        block, h, torch.tensor([1.0, 0.0]), probe
+    ):
         block(state.expand(-1, 3, -1))
         for i in range(64):
             h.observe(torch.tensor([i + 10, i + 10, 1, 1]))
@@ -54,7 +56,9 @@ def test_mismatched_triggers_or_prefixes_cannot_be_training_pairs() -> None:
     PairedBatch.verify(torch.tensor([[1, 2, 3], [1, 4, 3]]), [1])
 
 
-def test_pair_collection_needs_one_question_per_pair_and_active_recovery() -> None:
+def test_pair_collection_needs_one_question_per_pair_and_active_recovery() -> (
+    None
+):
     with pytest.raises(ValueError):
         PairedBatch(Mock(), Option("stream", 16, 3.5), Recovery())
     paired = PairedBatch(

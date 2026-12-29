@@ -63,7 +63,9 @@ class TestCommand:
                 ]
             ).pairs()
 
-    def test_all_plans_required_before_loading_weights(self, tmp_path: Path) -> None:
+    def test_all_plans_required_before_loading_weights(
+        self, tmp_path: Path
+    ) -> None:
         command = Command.parse(
             [
                 "generate",

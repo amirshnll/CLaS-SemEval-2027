@@ -17,7 +17,9 @@ def test_abstentions_never_count_as_an_improvement() -> None:
 
 
 def test_identical_totals_cannot_hide_a_drop_on_a_different_question() -> None:
-    a = PairResult("a", True, True, "before", "after", Grade(2, 1), Grade(1, 2))
+    a = PairResult(
+        "a", True, True, "before", "after", Grade(2, 1), Grade(1, 2)
+    )
     b = PairResult("b", True, True, "old", "new", Grade(0, 2), Grade(1, 1))
     report = ImpactReview.compare([a, b])
     assert report.relevance.gains == report.relevance.losses == 1
@@ -35,7 +37,9 @@ def test_missing_judgments_do_not_turn_into_zero_or_equal_grades() -> None:
     assert not report.preserved
 
 
-def test_decision_audit_rejects_misaligned_controls_and_invalid_ratings() -> None:
+def test_decision_audit_rejects_misaligned_controls_and_invalid_ratings() -> (
+    None
+):
     row = PairResult("a", True, True, "x", "y", Grade(1, 0), Grade(2, 1))
     for group in (
         [],

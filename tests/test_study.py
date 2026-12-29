@@ -23,12 +23,15 @@ def grade(name: str, hits: int) -> Review:
     return Review(
         name,
         tuple(
-            Assessment(i < hits, Fidelity(0.9, 0.12, 0, 0.02, False)) for i in range(28)
+            Assessment(i < hits, Fidelity(0.9, 0.12, 0, 0.02, False))
+            for i in range(28)
         ),
     )
 
 
-def test_promotion_requires_improvement_over_both_competitors(tmp_path: Path) -> None:
+def test_promotion_requires_improvement_over_both_competitors(
+    tmp_path: Path,
+) -> None:
     old = Option("stream", 16, 3.5)
     learned = EffectModel.fit(sample())
     failed = Study.route(
@@ -48,7 +51,9 @@ def test_promotion_requires_improvement_over_both_competitors(tmp_path: Path) ->
     Retuning.save(tmp_path, Model.LLAMA, Precision.FP16, {"de_to_sw": passed})
     path = tmp_path / "routes.json"
     pair = ("de", "sw")
-    book = RouteBook.read(path, Model.LLAMA, Precision.FP16, [pair], "predictive")
+    book = RouteBook.read(
+        path, Model.LLAMA, Precision.FP16, [pair], "predictive"
+    )
     assert book.get(*pair) == Option("fixed", 20, 5.0)
     assert book.feedback[pair] == learned.export()
     data = json.loads(path.read_text())
@@ -91,7 +96,10 @@ def test_feedback_cannot_replace_a_stronger_retuned_route() -> None:
 def test_selector_keeps_a_fixed_winner_without_generating_it_twice() -> None:
     old = Option("base", 10, 1.0)
     fixed = Option("fixed", 4, 10.0)
-    assert Study.controls(old, fixed, fixed) == {"current": old, "fixed": fixed}
+    assert Study.controls(old, fixed, fixed) == {
+        "current": old,
+        "fixed": fixed,
+    }
     assert Study.controls(old, fixed, old) == {"current": old, "fixed": fixed}
     result = Study.route(
         Model.AYA,
@@ -104,7 +112,7 @@ def test_selector_keeps_a_fixed_winner_without_generating_it_twice() -> None:
     assert "feedback" not in result
 
 
-def test_window_experiment_preserves_pairing_across_batches_and_skips_ended_prompts(
+def test_pair_windows_across_batches_and_skip_finished_prompts(
     tmp_path: Path,
 ) -> None:
     from steering.branches import Branches, Continuations
@@ -116,7 +124,9 @@ def test_window_experiment_preserves_pairing_across_batches_and_skips_ended_prom
     branches.runtime.device = torch.device("cpu")
     tokens = torch.ones(6, 23, dtype=torch.long)
     tokens[3:, 10:] = 0
-    frame = Frame(torch.ones(6, 5), torch.ones(6), torch.ones(6, 2), torch.ones(6, 2))
+    frame = Frame(
+        torch.ones(6, 5), torch.ones(6), torch.ones(6, 2), torch.ones(6, 2)
+    )
     branches.generate.return_value = Continuations(tokens, {16: frame}, {0})
     evaluator = Mock()
     evaluator.assess.return_value = list(grade("mock", 12).rows[:12])
@@ -126,7 +136,14 @@ def test_window_experiment_preserves_pairing_across_batches_and_skips_ended_prom
     assert result.states.shape == (2, 5)
     assert result.questions is not None
     assert result.questions.tolist() == [0, 2]
-    assert branches.generate.call_args_list[1].args[0] == ["c", "c", "c", "d", "d", "d"]
+    assert branches.generate.call_args_list[1].args[0] == [
+        "c",
+        "c",
+        "c",
+        "d",
+        "d",
+        "d",
+    ]
     rows = json.loads((tmp_path / "pulse_16" / "samples.json").read_text())
     assert len(rows) == 12
     assert {r["question"] for r in rows if r["active"]} == {0, 2}
@@ -168,7 +185,9 @@ def test_feedback_uses_identical_padding_groups_to_the_fixed_baseline(
         list("ef"),
     ]
     assert (
-        json.loads((tmp_path / "validation" / "feedback.json").read_text())["answers"]
+        json.loads((tmp_path / "validation" / "feedback.json").read_text())[
+            "answers"
+        ]
         == prompts
     )
 
@@ -190,7 +209,9 @@ def test_short_answers_cannot_inflate_the_number_of_training_questions(
     tuning = Mock(spec=Retuning)
     tuning.answers.side_effect = lambda items, limit, option: items
     study = Study(branches, evaluator, 7)
-    checks = ComparisonSet(torch.zeros(26, 5), torch.zeros(26, 2, 3), torch.arange(26))
+    checks = ComparisonSet(
+        torch.zeros(26, 5), torch.zeros(26, 2, 3), torch.arange(26)
+    )
     data = Development(
         [f"screen {i}" for i in range(28)], [f"confirm {i}" for i in range(28)]
     )
@@ -209,6 +230,10 @@ def test_short_answers_cannot_inflate_the_number_of_training_questions(
     assert result["option"] == asdict(selected)
     assert result["feedback_skipped"] == "insufficient_questions"
     assert result["active_questions"] == 26
-    assert [r["name"] for r in result["validation"]] == ["current", "fixed", "selected"]
+    assert [r["name"] for r in result["validation"]] == [
+        "current",
+        "fixed",
+        "selected",
+    ]
     assert result["recovery_trial"]["winner"] is None
     assert not (tmp_path / "parameters.json").exists()

@@ -20,7 +20,8 @@ def probe() -> GuidedProbe:
     opt = Option("stream", 16, 3.5)
     effects.options = (opt,)
     effects.estimate.side_effect = lambda features, actions: JointEstimate(
-        torch.zeros(len(actions), 7), torch.zeros(len(actions), dtype=torch.bool)
+        torch.zeros(len(actions), 7),
+        torch.zeros(len(actions), dtype=torch.bool),
     )
     choice = Choice(opt, (Outcome(0.8, 0.19, 0.88, 0.9, 0.42),))
     guard.memory.events = [[]]
@@ -37,7 +38,9 @@ def probe() -> GuidedProbe:
     )
 
 
-def test_retry_after_an_identical_forecast_respects_cooldown_and_budget() -> None:
+def test_retry_after_an_identical_forecast_respects_cooldown_and_budget() -> (
+    None
+):
     gate = probe()
     h = Recurrence(1, torch.device("cpu"), set())
     preview = Mock()
@@ -52,7 +55,9 @@ def test_retry_after_an_identical_forecast_respects_cooldown_and_budget() -> Non
     block = torch.nn.Identity()
     with (
         gate.compare(preview, Mock(), 1024),
-        Escape(0.7, min_matches=16).attach(block, h, torch.tensor([1.0, 0.0]), gate),
+        Escape(0.7, min_matches=16).attach(
+            block, h, torch.tensor([1.0, 0.0]), gate
+        ),
     ):
         block(x.expand(-1, 2, -1))
         for i in range(250):
@@ -64,9 +69,7 @@ def test_retry_after_an_identical_forecast_respects_cooldown_and_budget() -> Non
     assert gate.attempts == [[]]
 
 
-def test_rejected_literal_intervention_does_not_consume_a_semantic_opportunity() -> (
-    None
-):
+def test_rejected_literal_edit_preserves_semantic_opportunity() -> None:
     gate = probe()
     h = Recurrence(1, torch.device("cpu"), set())
     preview = Mock()
@@ -84,7 +87,9 @@ def test_rejected_literal_intervention_does_not_consume_a_semantic_opportunity()
     block = torch.nn.Identity()
     with (
         gate.compare(preview, Mock(), 1024),
-        Escape(0.7, min_matches=16).attach(block, h, torch.tensor([1.0, 0.0]), gate),
+        Escape(0.7, min_matches=16).attach(
+            block, h, torch.tensor([1.0, 0.0]), gate
+        ),
     ):
         block(x.expand(-1, 2, -1))
         edited = []
@@ -100,22 +105,30 @@ def test_rejected_literal_intervention_does_not_consume_a_semantic_opportunity()
     assert gate.records()[0].step == 96
 
 
-def test_full_horizon_includes_numbers_at_the_end_of_a_long_prediction() -> None:
+def test_full_horizon_includes_numbers_at_the_end_of_a_long_prediction() -> (
+    None
+):
     from steering.future_guard import FutureGuard
     from steering.semantic_memory import SemanticMemory
 
     rt, encoder, detector = Mock(), Mock(), Mock()
     rt.decode.side_effect = lambda tokens: [
-        "wait 30 minutes" if 30 in row.tolist() else "wait briefly" for row in tokens
+        "wait 30 minutes" if 30 in row.tolist() else "wait briefly"
+        for row in tokens
     ]
     encoder.encode.return_value = torch.eye(2)
     detector.identify.return_value = "sw"
     memory = SemanticMemory(rt, encoder, 1)
     guard = FutureGuard(
-        memory, detector, ["wait 30 minutes"], torch.ones(1, 2), full_window=True
+        memory,
+        detector,
+        ["wait 30 minutes"],
+        torch.ones(1, 2),
+        full_window=True,
     )
     pair = Forecast(
-        Trajectory((7,) * 31 + (30,), 1, False), Trajectory((7,) * 32, 0, False)
+        Trajectory((7,) * 31 + (30,), 1, False),
+        Trajectory((7,) * 32, 0, False),
     )
     result = guard.compare(0, 96, torch.zeros(96, dtype=torch.long), pair)
     assert result.lost_numbers

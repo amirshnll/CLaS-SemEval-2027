@@ -27,7 +27,9 @@ class TestLanguageAudit:
         self, tmp_path: Path
     ) -> None:
         path = self.examples(tmp_path)
-        report = LanguageAudit(Corpus(tmp_path), Detector(Predictions())).score(path)
+        report = LanguageAudit(
+            Corpus(tmp_path), Detector(Predictions())
+        ).score(path)
         assert report.detected == ("fa", "unk", "unk")
         assert report.hits == 1
         assert report.lfs == pytest.approx(1 / 3)
@@ -35,14 +37,20 @@ class TestLanguageAudit:
     def test_uses_the_competition_script_fallback(self) -> None:
         assert Detector(Predictions()).identify("日本語です") == "ja"
 
-    @pytest.mark.parametrize("field", ["original_prompt", "input", "question_idx"])
-    def test_rejects_misaligned_inputs(self, tmp_path: Path, field: str) -> None:
+    @pytest.mark.parametrize(
+        "field", ["original_prompt", "input", "question_idx"]
+    )
+    def test_rejects_misaligned_inputs(
+        self, tmp_path: Path, field: str
+    ) -> None:
         path = self.examples(tmp_path)
         data = json.loads(path.read_text())
         data["results"][0][field] = "Season?"
         path.write_text(json.dumps(data))
         with pytest.raises(ValueError, match="alignment"):
-            LanguageAudit(Corpus(tmp_path), Detector(Predictions())).score(path)
+            LanguageAudit(Corpus(tmp_path), Detector(Predictions())).score(
+                path
+            )
 
     def test_rejects_missing_rows(self, tmp_path: Path) -> None:
         path = self.examples(tmp_path)
@@ -50,7 +58,9 @@ class TestLanguageAudit:
         data["results"].pop()
         path.write_text(json.dumps(data))
         with pytest.raises(ValueError, match="count"):
-            LanguageAudit(Corpus(tmp_path), Detector(Predictions())).score(path)
+            LanguageAudit(Corpus(tmp_path), Detector(Predictions())).score(
+                path
+            )
 
     def test_rejects_calibration_leakage(self, tmp_path: Path) -> None:
         path = self.examples(tmp_path)
@@ -69,7 +79,9 @@ class TestLanguageAudit:
         data["results"][0]["output"] = None
         path.write_text(json.dumps(data))
         with pytest.raises(TypeError, match="Expected text"):
-            LanguageAudit(Corpus(tmp_path), Detector(Predictions())).score(path)
+            LanguageAudit(Corpus(tmp_path), Detector(Predictions())).score(
+                path
+            )
 
     def test_serializes_per_item_labels_without_changing_answers(
         self, tmp_path: Path

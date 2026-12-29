@@ -15,7 +15,7 @@ def test_rejects_leakage_and_short_or_reused_questions() -> None:
         Development(["a", "a"], ["b", "c"])
 
 
-def test_directions_keep_protected_semantics_and_use_the_configured_slice() -> None:
+def test_directions_preserve_semantics_and_use_configured_slice() -> None:
     source = torch.zeros(4, 3)
     target = torch.tensor(
         [[1.0, 2.0, 3.0], [1.0, 2.0, 3.0], [1.0, 6.0, 3.0], [1.0, 6.0, 3.0]]
@@ -38,7 +38,8 @@ def test_batches_use_one_layer_and_respect_memory_limit() -> None:
     assert {s.samples for s in settings} == {16, 64}
     groups = list(Grid.batches(settings, 4, 24))
     assert all(
-        len(group) <= 6 and len({s.layer for s in group}) == 1 for group in groups
+        len(group) <= 6 and len({s.layer for s in group}) == 1
+        for group in groups
     )
     assert [s for group in groups for s in group] == settings
     with pytest.raises(ValueError):

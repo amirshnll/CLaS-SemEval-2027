@@ -28,7 +28,9 @@ def test_forecast_whole_answer_from_prompt_only_and_reject_training_overlap(
     tmp_path: Path,
 ) -> None:
     encoder = Mock()
-    encoder.encode.side_effect = lambda texts: torch.tensor([[1.0, 0.0]] * len(texts))
+    encoder.encode.side_effect = lambda texts: torch.tensor(
+        [[1.0, 0.0]] * len(texts)
+    )
     fitted = AnswerModel.fit(Model.LLAMA, Precision.FP16, training(), encoder)
     prompts = [Prompt("de", "fr", "new"), Prompt("de", "sw", "new")]
     features = torch.tensor([[1.0, 0.0], [1.0, 0.0]])
@@ -39,7 +41,9 @@ def test_forecast_whole_answer_from_prompt_only_and_reject_training_overlap(
     assert a.quality > b.quality
     path = tmp_path / "predictor.safetensors"
     fitted.save(path)
-    restored = AnswerModel.load(path, Model.LLAMA, Precision.FP16, features.device)
+    restored = AnswerModel.load(
+        path, Model.LLAMA, Precision.FP16, features.device
+    )
     assert restored.predict(prompts, features) == [a, b]
     with pytest.raises(ValueError):
         AnswerModel.load(path, Model.AYA, Precision.FP16, features.device)

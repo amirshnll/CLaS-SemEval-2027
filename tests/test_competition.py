@@ -45,7 +45,9 @@ class TestSubmission:
         with pytest.raises(ValueError):
             result.write("en", "fa", questions, ["only one"])
 
-    def test_misalignment_is_not_silently_truncated(self, tmp_path: Path) -> None:
+    def test_misalignment_is_not_silently_truncated(
+        self, tmp_path: Path
+    ) -> None:
         (tmp_path / "en.txt").write_text("a\nb")
         (tmp_path / "fa.txt").write_text("c")
         with pytest.raises(ValueError):

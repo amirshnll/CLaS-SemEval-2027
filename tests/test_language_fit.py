@@ -40,7 +40,9 @@ def test_late_labels_ignore_ambiguous_and_repetitive_windows() -> None:
     assert detector.identify.call_count == 3
 
 
-def test_future_text_does_not_enter_features_or_overwrite_question_ids() -> None:
+def test_future_text_does_not_enter_features_or_overwrite_question_ids() -> (
+    None
+):
     tokenizer = Mock()
     tokenizer.encode.return_value = list(range(72))
     tokenizer.batch_decode.return_value = [
@@ -63,7 +65,9 @@ def test_future_text_does_not_enter_features_or_overwrite_question_ids() -> None
 
 def test_audit_scores_future_predictions_against_a_constant_forecast() -> None:
     stats = WindowLabels.report(
-        torch.tensor([0.1, 0.2, 0.9, 0.8]), torch.tensor([0.0, 0.0, 1.0, 1.0]), 0.5
+        torch.tensor([0.1, 0.2, 0.9, 0.8]),
+        torch.tensor([0.0, 0.0, 1.0, 1.0]),
+        0.5,
     )
     assert stats["brier"] == pytest.approx(0.025)
     assert stats["reference"] == pytest.approx(0.25)
@@ -71,7 +75,7 @@ def test_audit_scores_future_predictions_against_a_constant_forecast() -> None:
     assert stats["wrong"] == 0
 
 
-def test_ambiguous_chinese_labels_with_japanese_kana_are_not_exit_targets() -> None:
+def test_ambiguous_chinese_labels_with_kana_do_not_count_as_exits() -> None:
     detector = Mock()
     detector.identify.return_value = "zh"
     labels = WindowLabels(Mock(), detector, "ja")
@@ -81,9 +85,7 @@ def test_ambiguous_chinese_labels_with_japanese_kana_are_not_exit_targets() -> N
     assert labels.label("水道は水上交通のための道を提供します。") == 0
 
 
-def test_forecast_diagnostics_separate_departures_from_an_already_wrong_language() -> (
-    None
-):
+def test_separate_departures_from_existing_language_errors() -> None:
     from steering.departure import Windows
 
     tokenizer = Mock()

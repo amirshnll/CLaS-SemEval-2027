@@ -11,7 +11,8 @@ from steering.onsets import Onsets
 def evaluator(shared: bool = False) -> Onsets:
     tokenizer = Mock()
     tokenizer.decode.side_effect = lambda ids: "".join(
-        f"abc日本語{i}" if token == 1 else f"defفارسی{i}" for i, token in enumerate(ids)
+        f"abc日本語{i}" if token == 1 else f"defفارسی{i}"
+        for i, token in enumerate(ids)
     )
     detector = Mock()
     detector.identify.side_effect = lambda text: (
@@ -19,7 +20,9 @@ def evaluator(shared: bool = False) -> Onsets:
     )
     labels = WindowLabels(tokenizer, detector, "ja")
     cues = TokenCues(
-        torch.tensor([0.0, 1.0, -1.0]), torch.tensor([False, False, True]), shared
+        torch.tensor([0.0, 1.0, -1.0]),
+        torch.tensor([False, False, True]),
+        shared,
     )
     return Onsets(labels, "fa", cues)
 
@@ -56,13 +59,13 @@ def test_nearby_switches_are_only_correct_at_the_forecast_token() -> None:
     early = audit.exact(ids, [{"step": 8, "lead": 2, "gain": 0.0}], [])
     assert early.false_alarms == (8,)
     assert early.missed == (11,) and not early.leads
-    ended = audit.exact([1] * 9 + [0] + ids, [{"step": 8, "lead": 3, "gain": 0.0}], [0])
+    ended = audit.exact(
+        [1] * 9 + [0] + ids, [{"step": 8, "lead": 3, "gain": 0.0}], [0]
+    )
     assert not ended.onsets and ended.false_alarms == (8,)
 
 
-def test_forecast_validation_rejects_modified_streams_and_duplicate_or_invalid_warnings() -> (
-    None
-):
+def test_reject_edited_streams_and_duplicate_or_invalid_warnings() -> None:
     audit = evaluator()
     ids = [1] * 10 + [2] * 8
     warning = {"step": 8.0, "lead": 3.0, "gain": 0.0}

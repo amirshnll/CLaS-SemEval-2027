@@ -21,13 +21,15 @@ def training() -> AdaptiveTraining:
     )
 
 
-def test_fit_pairs_the_same_questions_and_discards_incomplete_quality_targets() -> None:
+def test_fit_pairs_questions_and_skips_incomplete_quality_targets() -> None:
     data = training()
     before = grade("a", 1, 0.6)
     after = grade("b", 2, 0.3)
     for i in range(32):
         for j, option in enumerate(data.options):
-            q = Pair(f"test {i}", Intervention(200, (0.2,) * 10, False), "a", "b")
+            q = Pair(
+                f"test {i}", Intervention(200, (0.2,) * 10, False), "a", "b"
+            )
             data.add(
                 option,
                 q,
@@ -54,7 +56,12 @@ def test_training_can_calibrate_from_held_out_topics() -> None:
         for option in data.options:
             data.add(
                 option,
-                Pair(f"test {i}", Intervention(200, (0.2,) * 10, False), "a", "b"),
+                Pair(
+                    f"test {i}",
+                    Intervention(200, (0.2,) * 10, False),
+                    "a",
+                    "b",
+                ),
                 before,
                 after,
             )
@@ -64,7 +71,10 @@ def test_training_can_calibrate_from_held_out_topics() -> None:
     config = data.fit(encoder, topics=topics)
     assert config.refinement is not None
     assert config.refinement.fluency.fluency == 0.2
-    assert config.adaptation is not None and len(config.adaptation.study.trials) == 36
+    assert (
+        config.adaptation is not None
+        and len(config.adaptation.study.trials) == 36
+    )
 
 
 def test_refuse_new_questions_swapped_answers_and_unpaired_actions() -> None:

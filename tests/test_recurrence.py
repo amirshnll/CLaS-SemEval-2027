@@ -6,17 +6,23 @@ from steering.recurrence import Recurrence
 
 
 def observe(history: Recurrence, ids: list[int]) -> list[int]:
-    return [int(history.observe(torch.tensor([token])).item()) for token in ids]
+    return [
+        int(history.observe(torch.tensor([token])).item()) for token in ids
+    ]
 
 
-def test_short_cycles_and_longer_recurring_spans_have_the_correct_lag() -> None:
+def test_short_cycles_and_longer_recurring_spans_have_the_correct_lag() -> (
+    None
+):
     history = Recurrence(1, torch.device("cpu"), {99}, span=4, horizon=8)
     assert observe(history, [1, 2, 1, 2, 1, 2]) == [0, 0, 0, 0, 0, 2]
     assert observe(history, [3, 4, 5, 6, 7, 3, 4, 5, 6])[-1] == 5
     assert observe(history, [8, 8, 8, 8, 8])[-1] == 1
 
 
-def test_recurrence_is_bounded_and_stops_at_the_first_end_marker_per_row() -> None:
+def test_recurrence_is_bounded_and_stops_at_the_first_end_marker_per_row() -> (
+    None
+):
     history = Recurrence(2, torch.device("cpu"), {0, 99}, span=3, horizon=4)
     for i in [1, 2, 3, 4, 5, 1, 2, 3]:
         assert history.observe(torch.tensor([i, i])).tolist() == [0, 0]
@@ -28,7 +34,9 @@ def test_recurrence_is_bounded_and_stops_at_the_first_end_marker_per_row() -> No
         history.observe(torch.tensor([1]))
 
 
-def test_prompt_tokens_are_never_counted_and_failed_hooks_leave_no_state() -> None:
+def test_prompt_tokens_are_never_counted_and_failed_hooks_leave_no_state() -> (
+    None
+):
     layer = nn.Embedding(64, 8)
     history = Recurrence(1, torch.device("cpu"), {0}, span=4, horizon=8)
     with pytest.raises(ValueError), history.track(layer):

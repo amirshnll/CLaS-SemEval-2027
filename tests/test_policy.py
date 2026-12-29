@@ -25,13 +25,17 @@ class TestInterventions:
 
     def test_one_update_per_action(self) -> None:
         updates = Alternatives(
-            torch.eye(2).repeat(2, 1), LanguageProbe(torch.tensor([1.0, 0.0]), 0.0), 3.0
+            torch.eye(2).repeat(2, 1),
+            LanguageProbe(torch.tensor([1.0, 0.0]), 0.0),
+            3.0,
         ).updates(torch.zeros(1, 2))
         assert updates.shape == (1, len(Action), 2)
 
 
 class TestPolicy:
-    def test_rejects_harmful_interventions_and_learns_future_drift(self) -> None:
+    def test_rejects_harmful_interventions_and_learns_future_drift(
+        self,
+    ) -> None:
         x = torch.tensor([[-1.0, 0.0], [1.0, 0.0]]).repeat(8, 1)
         drift = (x[:, 0] < 0).float()
         gain = -torch.ones(len(x), len(Action))

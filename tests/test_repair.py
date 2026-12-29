@@ -48,17 +48,21 @@ def test_recovery_must_preserve_language_and_improve_over_every_control(
     passed = trial.resolve(original, controls, reviews)
     Retuning.save(tmp_path, Model.LLAMA, Precision.FP16, {"de_to_sw": passed})
     book = RouteBook.read(
-        tmp_path / "routes.json", Model.LLAMA, Precision.FP16, [pair], "predictive"
+        tmp_path / "routes.json",
+        Model.LLAMA,
+        Precision.FP16,
+        [pair],
+        "predictive",
     )
     assert book.recovery[pair] == trial.arms()["combined"].recovery
     assert book.get(*pair) == option
-    blocked = trial.resolve(original, [*controls[:2], control("feedback", 28)], reviews)
+    blocked = trial.resolve(
+        original, [*controls[:2], control("feedback", 28)], reviews
+    )
     assert "recovery" not in blocked
 
 
-def test_extended_trial_compares_stable_reference_and_preserves_a_rejected_route() -> (
-    None
-):
+def test_extended_trial_keeps_stable_reference_and_rejected_route() -> None:
     import json
 
     option = Option("stream", 16, 3.5)
@@ -88,12 +92,18 @@ def test_extended_trial_compares_stable_reference_and_preserves_a_rejected_route
     candidates[-1] = control("moderate", 27, 0.05)
     outcome = trial.resolve(original, controls, candidates)
     assert outcome["recovery"] == asdict(experiments["moderate"].recovery)
-    assert not json.loads(json.dumps(outcome))["recovery_trial"]["needs_review"]
+    assert not json.loads(json.dumps(outcome))["recovery_trial"][
+        "needs_review"
+    ]
 
 
 def test_recovery_does_not_promote_incomplete_or_unmatched_evidence() -> None:
     trial = RecoveryTrial(Model.AYA, Option("base", 16, 1.0))
-    controls = [control("current", 12), control("fixed", 20), control("feedback", 20)]
+    controls = [
+        control("current", 12),
+        control("fixed", 20),
+        control("feedback", 20),
+    ]
     reviews = [control(k, 28) for k in trial.arms()]
     assert trial.arms()["combined"].option == Option("fixed", 4, 10.0)
     for missing in (reviews[:-1], reviews[::-1], [*reviews[:-1], reviews[0]]):
@@ -128,10 +138,16 @@ def test_recovery_study_preserves_batches_and_limiting_conditions(
         runner: object, tokens: list[str], option: Option, limit: int
     ) -> Generation:
         n = len(tokens)
-        return Generation(torch.ones(n, 32), torch.ones(n), [[] for _ in tokens])
+        return Generation(
+            torch.ones(n, 32), torch.ones(n), [[] for _ in tokens]
+        )
 
-    with patch("steering.recovery.Recovery.generate", side_effect=produce) as generate:
-        reviews = trial.evaluate(tuning, evaluator, Mock(), list("abcde"), tmp_path)
+    with patch(
+        "steering.recovery.Recovery.generate", side_effect=produce
+    ) as generate:
+        reviews = trial.evaluate(
+            tuning, evaluator, Mock(), list("abcde"), tmp_path
+        )
     assert [r.name for r in reviews] == list(trial.arms())
     assert [call.args[1] for call in generate.call_args_list] == [
         list("ab"),

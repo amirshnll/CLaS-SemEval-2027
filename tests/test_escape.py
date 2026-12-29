@@ -7,7 +7,9 @@ from steering.escape import Escape
 from steering.recurrence import Recurrence
 
 
-def test_lazy_escape_skips_idle_proposals_but_retains_the_same_history() -> None:
+def test_lazy_escape_skips_idle_proposals_but_retains_the_same_history() -> (
+    None
+):
     history = Recurrence(2, torch.device("cpu"), set())
     axis = torch.tensor([1.0, 0.0])
     normal = Escape(0.5, min_matches=16)
@@ -30,7 +32,9 @@ def test_lazy_escape_skips_idle_proposals_but_retains_the_same_history() -> None
 def test_escape_removes_only_the_shared_component_and_caps_the_edit() -> None:
     axis = torch.tensor([1.0, 0.0, 0.0])
     values = torch.tensor([[4.0, 4.0, 3.0], [4.0, 4.0, 3.0], [4.0, 4.0, 3.0]])
-    echo = torch.tensor([[10.0, 20.0, 0.0], [10.0, -20.0, 0.0], [10.0, 0.0, 0.0]])
+    echo = torch.tensor(
+        [[10.0, 20.0, 0.0], [10.0, -20.0, 0.0], [10.0, 0.0, 0.0]]
+    )
     new = Escape(0.25).adjust(values, echo, axis)
     assert torch.equal(new[:, 0], values[:, 0])
     assert new[0, 1] == pytest.approx(2.75)
@@ -41,9 +45,7 @@ def test_escape_removes_only_the_shared_component_and_caps_the_edit() -> None:
             Escape(strength)
 
 
-def test_escape_requires_persistent_repetition_and_leaves_other_rows_untouched() -> (
-    None
-):
+def test_escape_only_affects_persistently_repetitive_rows() -> None:
     history = Recurrence(3, torch.device("cpu"), {0})
     block = torch.nn.Identity()
     policy = Escape(0.4)
@@ -74,7 +76,7 @@ def test_escape_setting_is_optional_and_bounded() -> None:
             Recovery(escape=level)
 
 
-def test_contextual_escape_preserves_clean_features_and_short_repetitions() -> None:
+def test_contextual_escape_preserves_clean_and_brief_repeats() -> None:
     history = Recurrence(2, torch.device("cpu"), {0})
     block = torch.nn.Identity()
     axis = torch.tensor([1.0, 0.0, 0.0])
@@ -101,7 +103,9 @@ def test_a_long_loop_does_not_contaminate_the_reference_state() -> None:
     history = Recurrence(1, torch.device("cpu"), {0})
     block = torch.nn.Identity()
     base = torch.tensor([[[0.0, 4.0, 5.0]]])
-    with Escape(0.7, patience=24).attach(block, history, torch.tensor([1.0, 0.0, 0.0])):
+    with Escape(0.7, patience=24).attach(
+        block, history, torch.tensor([1.0, 0.0, 0.0])
+    ):
         block(base)
         for i in range(250):
             history.observe(torch.tensor([1]))
@@ -129,7 +133,9 @@ def test_density_counts_interrupted_repeats_and_expires_old_matches() -> None:
     history = Recurrence(2, torch.device("cpu"), {0})
     block = torch.nn.Identity()
     state = torch.tensor([[[7.0, 8.0]], [[5.0, 4.0]]])
-    with Escape(0.5, min_matches=16).attach(block, history, torch.tensor([1.0, 0.0])):
+    with Escape(0.5, min_matches=16).attach(
+        block, history, torch.tensor([1.0, 0.0])
+    ):
         block(state)
         for i in range(1, 65):
             history.observe(torch.tensor([i, i]))
@@ -165,7 +171,9 @@ def test_density_waits_for_a_full_window_and_needs_active_recovery() -> None:
     history = Recurrence(1, torch.device("cpu"), {0})
     block = torch.nn.Identity()
     state = torch.tensor([[[2.0, 4.0]]])
-    with Escape(0.5, min_matches=16).attach(block, history, torch.tensor([1.0, 0.0])):
+    with Escape(0.5, min_matches=16).attach(
+        block, history, torch.tensor([1.0, 0.0])
+    ):
         for i in range(63):
             history.observe(torch.tensor([77]))
             assert torch.equal(block(state), state)

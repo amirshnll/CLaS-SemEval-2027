@@ -34,11 +34,17 @@ def test_moves_only_the_initial_template_states_and_then_releases_control(
     shift = Transition(3, torch.tensor([[1.0], [2.0], [3.0]]))
     prefix = shift.prefix(2.0, 0.5)
     with prefix.apply(layer, tokens):
-        assert layer(torch.zeros(1, 4, 1)).flatten().tolist() == [0.0, 2.0, 4.0, 3.0]
+        assert layer(torch.zeros(1, 4, 1)).flatten().tolist() == [
+            0.0,
+            2.0,
+            4.0,
+            3.0,
+        ]
         assert not layer(torch.zeros(1, 1, 1)).any()
     with pytest.raises(ValueError):
         PulseBatch.paired(
-            Tokens(tokens.ids, tokens.mask, torch.ones_like(tokens.mask)), [prefix]
+            Tokens(tokens.ids, tokens.mask, torch.ones_like(tokens.mask)),
+            [prefix],
         )
     store = PlanStore(tmp_path)
     key = Model.LLAMA.identity("en", "ja", "fp16")

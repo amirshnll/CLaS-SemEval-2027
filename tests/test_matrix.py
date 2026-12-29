@@ -42,7 +42,9 @@ def test_matrix_schedules_each_requested_pair_and_index_once() -> None:
 def test_preserves_question_ids_when_sorting_into_batches() -> None:
     keys = [Item("en", code, 0) for code in ("fa", "ja", "fr")]
     settings = {
-        (k.source, k.target): Prefix(2 if k.target == "ja" else 1, 3, torch.ones(4))
+        (k.source, k.target): Prefix(
+            2 if k.target == "ja" else 1, 3, torch.ones(4)
+        )
         for k in keys
     }
     groups = list(Matrix.batches(keys, settings, 2))

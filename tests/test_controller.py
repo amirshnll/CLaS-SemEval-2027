@@ -8,14 +8,20 @@ from steering.policy import Action, Alternatives, LanguageProbe, Policy
 class TestController:
     @staticmethod
     def actuator() -> Actuator:
-        directions = torch.tensor([[0.0, 0.0], [3.0, 4.0], [1.0, 2.0], [1.0, 3.0]])
+        directions = torch.tensor(
+            [[0.0, 0.0], [3.0, 4.0], [1.0, 2.0], [1.0, 3.0]]
+        )
         return Actuator(
-            Alternatives(directions, LanguageProbe(torch.tensor([0.0, 1.0]), 0.0), 5.0),
+            Alternatives(
+                directions, LanguageProbe(torch.tensor([0.0, 1.0]), 0.0), 5.0
+            ),
             Protection(torch.tensor([[1.0, 0.0]])),
         )
 
     def test_all_actions_preserve_protected_axis(self) -> None:
-        change = self.actuator().changes(torch.tensor([[1.0, -1.0], [2.0, 2.0]]))
+        change = self.actuator().changes(
+            torch.tensor([[1.0, -1.0], [2.0, 2.0]])
+        )
         assert not change[:, :, 0].any()
         assert change[0, Action.DIFFMEAN, 1] > change[1, Action.DIFFMEAN, 1]
         assert not change[1, Action.LISECO].any()

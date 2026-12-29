@@ -14,7 +14,11 @@ from steering.decoder import Decoder
 class TestModels:
     @staticmethod
     def decoder(
-        architecture: str, vocabulary: int, width: int = 16, *, sliding: bool = False
+        architecture: str,
+        vocabulary: int,
+        width: int = 16,
+        *,
+        sliding: bool = False,
     ) -> Decoder:
         config = cast(Callable[..., PretrainedConfig], AutoConfig.for_model)
         build = cast(

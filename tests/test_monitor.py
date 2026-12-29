@@ -26,7 +26,9 @@ class Broken:
 
 
 class TestMonitor:
-    def test_energy_integrates_actual_intervals_without_bridging_gaps(self) -> None:
+    def test_energy_integrates_actual_intervals_without_bridging_gaps(
+        self,
+    ) -> None:
         log = SampleLog()
         for t, p in [(0.0, 100.0), (2.0, 200.0), (6.0, None), (7.0, 250.0)]:
             log.append(t, {"gpu0.power_w": p})

@@ -8,7 +8,9 @@ from steering.recurrence import Recurrence
 from steering.semantic_memory import Passage, SemanticMemory
 
 
-def window(size: int, threshold: float = 0.955) -> tuple[SemanticMemory, Recurrence]:
+def window(
+    size: int, threshold: float = 0.955
+) -> tuple[SemanticMemory, Recurrence]:
     runtime = Mock()
 
     def decode(tokens: Tensor) -> list[str]:
@@ -30,7 +32,9 @@ def passage(step: int, score: float, name: str) -> Passage:
     return Passage(step, ("an", "earlier", "statement", name), vector)
 
 
-def test_one_read_for_all_passage_scores(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_one_read_for_all_passage_scores(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     memory, history = window(12)
     for entries in memory.passages:
         entries.extend([passage(24, 0.95, "a"), passage(48, 0.94, "b")])

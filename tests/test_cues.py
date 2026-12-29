@@ -6,9 +6,14 @@ from steering.cues import TokenCues
 
 
 def test_disjoint_scripts_suppress_numeric_and_punctuation_noise() -> None:
-    evidence = torch.tensor([0.98, 0.9, -0.97, -0.99, -0.91, 0.0, 0.0, 0.0, 0.0])
+    evidence = torch.tensor(
+        [0.98, 0.9, -0.97, -0.99, -0.91, 0.0, 0.0, 0.0, 0.0]
+    )
     cues = TokenCues.build(
-        ["この", "質問", " ", ".", "1", " و", " است", "水", "**"], evidence, "fa", "ja"
+        ["この", "質問", " ", ".", "1", " و", " است", "水", "**"],
+        evidence,
+        "fa",
+        "ja",
     )
     assert cues.history.tolist() == [1, 1, 0, 0, 0, -1, -1, 1, 0]
     assert cues.source.tolist() == [
@@ -30,9 +35,7 @@ def test_disjoint_scripts_suppress_numeric_and_punctuation_noise() -> None:
     assert Preview(cues.history, 0.5, cues).risk(prefix, scores).item() < 0.01
 
 
-def test_shared_scripts_require_corroborating_alternatives_and_reject_recycled_fragments() -> (
-    None
-):
+def test_shared_scripts_need_fresh_corroborating_alternatives() -> None:
     evidence = torch.tensor([0.99, 0.9, -0.98, -0.99, -0.91, 0.0, -0.8, -0.98])
     cues = TokenCues.build(
         [" kwa", " lugha", " st", " aber", " aber", ":", " oder", "ent"],
@@ -40,9 +43,20 @@ def test_shared_scripts_require_corroborating_alternatives_and_reject_recycled_f
         "de",
         "sw",
     )
-    assert cues.source.tolist() == [False, False, False, True, True, False, True, False]
+    assert cues.source.tolist() == [
+        False,
+        False,
+        False,
+        True,
+        True,
+        False,
+        True,
+        False,
+    ]
     lens = Preview(cues.history, 0.5, cues)
-    ids = torch.tensor([[0, 1, 0, 1, 0, 1, 0, 1]] * 3 + [[3, 0, 0, 1, 0, 1, 0, 1]])
+    ids = torch.tensor(
+        [[0, 1, 0, 1, 0, 1, 0, 1]] * 3 + [[3, 0, 0, 1, 0, 1, 0, 1]]
+    )
     logits = torch.zeros(4, 8)
     logits[:, 3] = 12
     logits[:, 6] = 8

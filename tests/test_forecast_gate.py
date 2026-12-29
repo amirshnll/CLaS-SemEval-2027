@@ -45,7 +45,9 @@ def run_loop(limit: int) -> list[Intervention]:
     return probe.records()
 
 
-def test_veto_an_unchanged_loop_and_record_both_paths_before_committing() -> None:
+def test_veto_an_unchanged_loop_and_record_both_paths_before_committing() -> (
+    None
+):
     for row in run_loop(80):
         assert row.step == 64 and not row.applied
         assert row.forecast is not None
@@ -64,14 +66,16 @@ def test_a_better_forecast_cannot_override_a_quality_veto() -> None:
     good = Forecast(
         Trajectory((0,) * 8, 8, False), Trajectory(tuple(range(8)), 1, False)
     )
-    with patch.object(PairedRollout, "predict", return_value=[good, good]) as predict:
+    with patch.object(
+        PairedRollout, "predict", return_value=[good, good]
+    ) as predict:
         a, b = run_loop(80)
         predict.assert_called_once()
         assert a.forecast == b.forecast == good
         assert a.applied and not b.applied
 
 
-def test_forecast_routes_require_300_real_pairs_and_preserve_legacy_settings() -> None:
+def test_forecasts_require_300_real_pairs_and_keep_legacy_settings() -> None:
     prior = trained()
     legacy = json.loads(json.dumps(prior.route()))["impact"]
     legacy.pop("horizon", None)

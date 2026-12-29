@@ -8,7 +8,9 @@ from steering.language import LanguageScore
 from steering.quality import Ballot
 
 
-def test_reorders_the_judges_by_question_and_keeps_failures(tmp_path: Path) -> None:
+def test_reorders_the_judges_by_question_and_keeps_failures(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "ratings.jsonl"
     rows = [
         {"index": 1, "metric": "lq", "value": None},
@@ -18,7 +20,10 @@ def test_reorders_the_judges_by_question_and_keeps_failures(tmp_path: Path) -> N
     ]
     path.write_text("\n".join(map(json.dumps, rows)))
     score = LanguageScore("model", "adaptive", "en", "ja", ("ja", "en"))
-    assert Ratings.read(path, score) == [Ballot(True, 2, 2), Ballot(False, 1, None)]
+    assert Ratings.read(path, score) == [
+        Ballot(True, 2, 2),
+        Ballot(False, 1, None),
+    ]
     path.write_text("\n".join(map(json.dumps, rows + [rows[0]])))
     with pytest.raises(ValueError):
         Ratings.read(path, score)

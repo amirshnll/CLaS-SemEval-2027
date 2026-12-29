@@ -49,9 +49,7 @@ def test_joint_regression_selects_layer_and_strength_by_question() -> None:
         assert len(decision.estimates) == 3
 
 
-def test_a_nonrepetitive_answer_is_not_enough_if_language_or_meaning_collapses() -> (
-    None
-):
+def test_low_repetition_cannot_offset_language_or_meaning_loss() -> None:
     balanced = Outcome(0.65, 0.65, 0.84, 0.9, 0.35)
     wrong = Outcome(1.0, 1.0, 0.95, 0.05, 0.0)
     irrelevant = Outcome(1.0, 1.0, 0.47, 1.0, 0.0)
@@ -59,9 +57,7 @@ def test_a_nonrepetitive_answer_is_not_enough_if_language_or_meaning_collapses()
     assert Outcome.best((balanced, balanced, balanced)) == 0
 
 
-def test_training_rejects_unpaired_options_invalid_features_and_duplicate_prompts() -> (
-    None
-):
+def test_training_rejects_unpaired_invalid_or_duplicate_samples() -> None:
     data = study()
     row = data.trials[0]
     with pytest.raises(ValueError):
@@ -69,7 +65,10 @@ def test_training_rejects_unpaired_options_invalid_features_and_duplicate_prompt
     with pytest.raises(ValueError):
         replace(data, options=options()[:2])
     with pytest.raises(ValueError):
-        replace(data, trials=(replace(row, features=(nan, 0.0, 0.0)), *data.trials[1:]))
+        replace(
+            data,
+            trials=(replace(row, features=(nan, 0.0, 0.0)), *data.trials[1:]),
+        )
     with pytest.raises(ValueError):
         replace(row.outcomes[0], compliance=1.1)
     with pytest.raises(ValueError):

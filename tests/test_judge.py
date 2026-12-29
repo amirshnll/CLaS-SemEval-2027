@@ -27,7 +27,10 @@ def test_reuses_reference_rubric_and_raw_question(tmp_path: Path) -> None:
         {
             "role": "user",
             "content": JUDGE_USER.format(
-                source="English", target="Persian", question="Who?", response="پاسخ"
+                source="English",
+                target="Persian",
+                question="Who?",
+                response="پاسخ",
             ),
         },
     ]
@@ -54,7 +57,11 @@ def test_mixed_review_uses_unique_indices_and_the_right_languages(
         ]
         path.write_text(
             json.dumps(
-                {"source_language": source, "target_language": target, "results": rows}
+                {
+                    "source_language": source,
+                    "target_language": target,
+                    "results": rows,
+                }
             )
         )
         files.append(path)

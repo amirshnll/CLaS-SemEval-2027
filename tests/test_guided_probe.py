@@ -14,9 +14,7 @@ from steering.joint_policy import Choice, Outcome
 from steering.recurrence import Recurrence
 
 
-def test_semantic_cue_can_act_without_token_overlap_and_rejection_preserves_later_lexical_trigger() -> (
-    None
-):
+def test_rejected_semantic_cue_leaves_lexical_trigger_available() -> None:
     h = Recurrence(2, torch.device("cpu"), set())
     guard = Mock()
     effects = Mock()
@@ -47,13 +45,17 @@ def test_semantic_cue_can_act_without_token_overlap_and_rejection_preserves_late
     semantic = Forecast(
         Trajectory((1,) * 32, 0, False), Trajectory((2,) * 32, 0, False)
     )
-    lexical = Forecast(Trajectory((3,) * 8, 4, False), Trajectory((4,) * 8, 1, False))
+    lexical = Forecast(
+        Trajectory((3,) * 8, 4, False), Trajectory((4,) * 8, 1, False)
+    )
     preview.predict.side_effect = [[semantic, semantic], [lexical]]
     block = torch.nn.Identity()
     x = torch.tensor([[[1.0, 5.0]], [[1.0, 5.0]]])
     with (
         gate.compare(preview, Mock(), 1024),
-        Escape(0.7, min_matches=16).attach(block, h, torch.tensor([1.0, 0.0]), gate),
+        Escape(0.7, min_matches=16).attach(
+            block, h, torch.tensor([1.0, 0.0]), gate
+        ),
     ):
         block(x.expand(-1, 3, -1))
         for i in range(72):

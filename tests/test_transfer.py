@@ -8,20 +8,26 @@ from steering.ranking import Assessment
 from steering.transfer import Alternative, Source, Transfer
 
 
-def rating(name: str, hits: int, matched: int = 4, repeat: float = 0.0) -> Review:
+def rating(
+    name: str, hits: int, matched: int = 4, repeat: float = 0.0
+) -> Review:
     return Review(
         name,
         tuple(
             Assessment(
                 i < hits,
-                Fidelity(0.9, 0.12 if i < matched else -0.02, 0.0, repeat, False),
+                Fidelity(
+                    0.9, 0.12 if i < matched else -0.02, 0.0, repeat, False
+                ),
             )
             for i in range(4)
         ),
     )
 
 
-def test_selects_new_pair_only_for_a_clear_gain_without_losing_meaning() -> None:
+def test_selects_new_pair_only_for_a_clear_gain_without_losing_meaning() -> (
+    None
+):
     old = rating("base", 2)
     same = rating("same", 2)
     broken = rating("broken", 4, repeat=0.5)

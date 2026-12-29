@@ -8,13 +8,17 @@ from steering.ranking import Assessment
 from steering.routing import Challenger, Selection
 
 
-def rating(name: str, hits: int, matched: int = 4, repeat: float = 0.0) -> Review:
+def rating(
+    name: str, hits: int, matched: int = 4, repeat: float = 0.0
+) -> Review:
     return Review(
         name,
         tuple(
             Assessment(
                 i < hits,
-                Fidelity(0.95, 0.1 if i < matched else -0.1, 0.0, repeat, False),
+                Fidelity(
+                    0.95, 0.1 if i < matched else -0.1, 0.0, repeat, False
+                ),
             )
             for i in range(4)
         ),
@@ -24,7 +28,9 @@ def rating(name: str, hits: int, matched: int = 4, repeat: float = 0.0) -> Revie
 def test_refuses_a_gain_at_the_expense_of_meaning_or_repetition() -> None:
     base = rating("base", 2)
     assert (
-        Selection.choose([base, rating("more", 4, 3), rating("loop", 4, 4, 0.2)])
+        Selection.choose(
+            [base, rating("more", 4, 3), rating("loop", 4, 4, 0.2)]
+        )
         == base
     )
     assert Selection.choose([base, rating("better", 3)]).name == "better"

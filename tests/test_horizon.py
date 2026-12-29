@@ -19,9 +19,7 @@ def cue_table(size: int = 5) -> Preview:
     return Preview(values, 0.4, cues)
 
 
-def test_distinguish_japanese_prose_from_numeric_units_and_inline_translations() -> (
-    None
-):
+def test_distinguish_japanese_prose_from_units_and_translations() -> None:
     tokens = ["", "時", "ب", "です", "ف", " (", "（", " ", "車"]
     cues = TokenCues.build(tokens, torch.zeros(len(tokens)), "fa", "ja")
     history = Recurrence(5, torch.device("cpu"), {0})
@@ -53,12 +51,13 @@ def test_a_shared_script_pair_does_not_require_japanese_text() -> None:
         history.observe(torch.ones(2, dtype=torch.long))
     watch = Watch(Preview(cues.history, 0.4, cues), history, 0.0)
     watch.issue(
-        history, torch.tensor([[1, 3, 2, 4, 3, 3, 1, 1], [1, 5, 2, 4, 3, 3, 1, 1]])
+        history,
+        torch.tensor([[1, 3, 2, 4, 3, 3, 1, 1], [1, 5, 2, 4, 3, 3, 1, 1]]),
     )
     assert [len(row) for row in watch.readings()] == [1, 0]
 
 
-def test_only_warn_about_sustained_future_switches_in_established_responses() -> None:
+def test_only_warn_on_sustained_switches_after_established_starts() -> None:
     h = Recurrence(9, torch.device("cpu"), {0})
     for i in range(8):
         h.observe(torch.tensor([1, 1, 1, 1, 1, 0, 2, 1, 1]))
@@ -91,9 +90,7 @@ def test_only_warn_about_sustained_future_switches_in_established_responses() ->
     assert watch.readings()[0][0]["step"] == 8
 
 
-def test_intervene_only_at_the_predicted_onset_after_matching_the_prefix_and_live_risk() -> (
-    None
-):
+def test_require_prefix_and_risk_match_at_predicted_onset() -> None:
     h = Recurrence(5, torch.device("cpu"), {0})
     for _ in range(8):
         h.observe(torch.ones(5, dtype=torch.long))
@@ -109,14 +106,20 @@ def test_intervene_only_at_the_predicted_onset_after_matching_the_prefix_and_liv
     assert gain[0].item() == pytest.approx(8.0, abs=0.001)
     assert not gain[1:].any()
     first = watch.readings()[0][0]
-    assert first["step"] == 8 and first["lead"] == 3 and first["gain"] == gain[0].item()
+    assert (
+        first["step"] == 8
+        and first["lead"] == 3
+        and first["gain"] == gain[0].item()
+    )
     assert all(row[0]["gain"] == 0 for row in watch.readings()[1:])
     h.observe(torch.ones(5, dtype=torch.long))
     assert not watch.confirm(h, scores).any()
 
 
 @torch.inference_mode()
-def test_horizon_uses_live_cached_prefixes_without_changing_the_answer() -> None:
+def test_horizon_uses_live_cached_prefixes_without_changing_the_answer() -> (
+    None
+):
     decoder = TestModels.decoder("llama", 64)
     assert decoder.model.generation_config is not None
     decoder.model.generation_config.eos_token_id = None

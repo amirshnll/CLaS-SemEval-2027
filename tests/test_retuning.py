@@ -20,7 +20,9 @@ from steering.selection import Development
 from tests.models import TestModels
 
 
-def test_fixed_diffmean_ignores_question_gain_and_matches_the_reference() -> None:
+def test_fixed_diffmean_ignores_question_gain_and_matches_the_reference() -> (
+    None
+):
     decoder = TestModels.decoder("llama", 32)
     runtime = Runtime(decoder, Mock(), torch.device("cpu"))
     states = torch.randn(2, 2, 16)
@@ -32,9 +34,12 @@ def test_fixed_diffmean_ignores_question_gain_and_matches_the_reference() -> Non
         states.unsqueeze(2),
         (4, 4),
     )
-    correction = Correction(runtime, profiles, "de", "sw", Prefix(0, 1, torch.ones(16)))
+    correction = Correction(
+        runtime, profiles, "de", "sw", Prefix(0, 1, torch.ones(16))
+    )
     tokens = Tokens(
-        torch.tensor([[1, 2, 3], [2, 1, 4]]), torch.ones(2, 3, dtype=torch.long)
+        torch.tensor([[1, 2, 3], [2, 1, 4]]),
+        torch.ones(2, 3, dtype=torch.long),
     )
     fixed = Option("fixed", 1, 3.0)
     with DiffMean(1, 3.0).intervene(decoder, profiles, "de", "sw"):
@@ -49,7 +54,11 @@ def test_shortlist_includes_routed_fixed_and_the_best_alternative() -> None:
     alternative = Option("stream", 16, 3.5)
     fixed = Option("fixed", 20, 5.0)
     scores = {base: 0.1, Option("scaled", 16, 1.0): 0.2, alternative: 0.95}
-    assert Candidates(Model.LLAMA).options(base, scores) == [base, fixed, alternative]
+    assert Candidates(Model.LLAMA).options(base, scores) == [
+        base,
+        fixed,
+        alternative,
+    ]
     assert Candidates(Model.LLAMA).options(alternative, scores) == [
         alternative,
         fixed,
@@ -69,7 +78,7 @@ def test_rejects_reused_questions_before_generation() -> None:
         Split(Development(questions[:4], questions[4:])).validate([])
 
 
-def test_scoring_keeps_all_reference_answers_when_batch_is_smaller_than_split() -> None:
+def test_small_batches_preserve_all_reference_answers() -> None:
     engine = Mock(spec=Correction)
     engine.runtime = Mock()
     runtime = engine.runtime
@@ -83,7 +92,8 @@ def test_scoring_keeps_all_reference_answers_when_batch_is_smaller_than_split() 
     detector = Mock(spec=Detector)
     detector.identify.return_value = "sw"
     encoder = Mock(spec=Encoder)
-    encoder.anchor.return_value.compare.side_effect = lambda answers, vectors: (
+    compare = encoder.anchor.return_value.compare
+    compare.side_effect = lambda answers, vectors: (
         [Fidelity(0.9, 0.1, 0, 0, False)] * len(answers)
     )
     runner = Retuning(engine, encoder, detector, 2)
@@ -107,22 +117,33 @@ def test_selects_only_after_fresh_confirmation_and_loads_the_route(
     row = Assessment(True, Fidelity(0.9, 0.12, 0, 0, False))
     bad = Assessment(False, row.fidelity)
 
-    def rate(items: list[str], options: list[Option], limit: int) -> list[Review]:
+    def rate(
+        items: list[str], options: list[Option], limit: int
+    ) -> list[Review]:
         return [
-            Review(o.name, (row if o == good else bad,) * len(items)) for o in options
+            Review(o.name, (row if o == good else bad,) * len(items))
+            for o in options
         ]
 
-    questions = Development([f"s{i}" for i in range(28)], [f"c{i}" for i in range(28)])
+    questions = Development(
+        [f"s{i}" for i in range(28)], [f"c{i}" for i in range(28)]
+    )
     run = Mock(spec=Retuning)
     run.evaluate.side_effect = rate
-    result = Retuning.select(run, questions, [old, good, weak], tmp_path / "audit")
+    result = Retuning.select(
+        run, questions, [old, good, weak], tmp_path / "audit"
+    )
     assert result["option"] == {
         "method": "fixed",
         "layer": 4,
         "strength": 10.0,
         "final": 1.0,
     }
-    assert run.evaluate.call_args_list[1].args == (questions.confirm, [old, good], 1024)
+    assert run.evaluate.call_args_list[1].args == (
+        questions.confirm,
+        [old, good],
+        1024,
+    )
     Retuning.save(tmp_path, Model.AYA, Precision.FP16, {"es_to_cs": result})
     routes = RouteBook.read(
         tmp_path / "routes.json",

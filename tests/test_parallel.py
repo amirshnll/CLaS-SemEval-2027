@@ -29,15 +29,23 @@ def test_closed_loop_uses_real_cached_steps_and_leaves_baseline_clean(
     encoder.encode.return_value = torch.eye(4)
     portfolio = Portfolio.load(model, Precision.FP16, path, folder, encoder)
     portfolio = replace(
-        portfolio, options=tuple(Option("stream", 0, float(i + 1)) for i in range(3))
+        portfolio,
+        options=tuple(Option("stream", 0, float(i + 1)) for i in range(3)),
     )
     prompts = [Prompt("de", "sw", "held out"), Prompt("de", "ja", "held out")]
-    encoder.encode.side_effect = lambda texts: torch.eye(4)[:1].expand(len(texts), -1)
+    encoder.encode.side_effect = lambda texts: torch.eye(4)[:1].expand(
+        len(texts), -1
+    )
     states = torch.randn(3, 2, 16)
     rates = torch.zeros(3, 2, 32)
     rates[torch.arange(3), 0, torch.arange(3)] = 0.99
     profiles = Profiles(
-        ("de", "sw", "ja"), states, rates, rates, states.unsqueeze(2), (400,) * 3
+        ("de", "sw", "ja"),
+        states,
+        rates,
+        rates,
+        states.unsqueeze(2),
+        (400,) * 3,
     )
     decoder = TestModels.decoder(architecture, 64)
     assert decoder.model.generation_config is not None
@@ -50,10 +58,14 @@ def test_closed_loop_uses_real_cached_steps_and_leaves_baseline_clean(
     base = Parallel(rt, profiles, encoder, detector, portfolio, predictor)
     active = replace(base, atlas=Atlas.rank(profiles, 1))
     ids = torch.tensor([[3, 4, 1], [3, 4, 1]])
-    batch = Tokens(ids, torch.ones_like(ids), torch.tensor([[True, True, False]] * 2))
+    batch = Tokens(
+        ids, torch.ones_like(ids), torch.tensor([[True, True, False]] * 2)
+    )
     with (
         patch.object(Runtime, "encode", return_value=batch),
-        patch.object(Runtime, "decode", return_value=["Eine deutsche Antwort"] * 2),
+        patch.object(
+            Runtime, "decode", return_value=["Eine deutsche Antwort"] * 2
+        ),
     ):
         baseline = base.generate(prompts, 36)
         changed = active.generate(prompts, 36)
@@ -64,7 +76,9 @@ def test_closed_loop_uses_real_cached_steps_and_leaves_baseline_clean(
     assert changed.work.encoded == 1 and changed.work.reused == 1
     assert changed.work.questions == 1
     assert baseline.work is not None and baseline.work.questions == 2
-    assert all(t["corrections"] and t["neuron_changes"] != 0 for t in changed.traces)
+    assert all(
+        t["corrections"] and t["neuron_changes"] != 0 for t in changed.traces
+    )
     assert all("corrections" not in t for t in baseline.traces)
     assert all(
         not m._forward_hooks and not m._forward_pre_hooks
@@ -72,9 +86,7 @@ def test_closed_loop_uses_real_cached_steps_and_leaves_baseline_clean(
     )
 
 
-def test_fluency_schedule_preserves_initial_steering_and_the_recovery_interval() -> (
-    None
-):
+def test_fluency_preserves_initial_steering_and_recovery_interval() -> None:
     from steering.parallel import FluentRecovery
     from steering.recovery import Recovery
 
@@ -91,7 +103,9 @@ def test_fluency_schedule_preserves_initial_steering_and_the_recovery_interval()
     for i in range(1, 101):
         history.observe(torch.tensor([100 + i, 100 + i]))
         if i == 12:
-            assert policy.scale(history).tolist() == pytest.approx([0.035, 0.35])
+            assert policy.scale(history).tolist() == pytest.approx(
+                [0.035, 0.35]
+            )
         rows = torch.tensor([1, 0, 1])
         assert torch.equal(
             policy.scale(history.fork(rows)), policy.scale(history)[rows]
@@ -114,7 +128,9 @@ def test_legacy_recovery_is_available_and_aya_remains_unchanged() -> None:
     )
 
 
-def test_workload_preserves_order_for_different_question_counts(tmp_path: Path) -> None:
+def test_workload_preserves_order_for_different_question_counts(
+    tmp_path: Path,
+) -> None:
     (tmp_path / "fr.txt").write_text("a\nb\nc\n")
     (tmp_path / "de.txt").write_text("x\ny\n")
     pairs = [("de", "sw"), ("fr", "ja"), ("de", "ja")]
@@ -139,7 +155,7 @@ def test_workload_preserves_order_for_different_question_counts(tmp_path: Path) 
 @pytest.mark.parametrize(
     "model,architecture", [(Model.LLAMA, "llama"), (Model.AYA, "cohere2")]
 )
-def test_parallel_run_reaches_the_real_decoder_with_per_row_targets_and_raw_outputs(
+def test_parallel_decoder_uses_per_row_targets_and_raw_outputs(
     tmp_path: Path, model: Model, architecture: str
 ) -> None:
     path, folder = routes(tmp_path, model)
@@ -157,7 +173,9 @@ def test_parallel_run_reaches_the_real_decoder_with_per_row_targets_and_raw_outp
         states.unsqueeze(2),
         (4, 4, 4),
     )
-    rt = Runtime(TestModels.decoder(architecture, 64), Mock(), torch.device("cpu"))
+    rt = Runtime(
+        TestModels.decoder(architecture, 64), Mock(), torch.device("cpu")
+    )
     runner = Parallel(rt, profiles, encoder, Mock(), portfolio)
     with (
         patch.object(Runtime, "encode") as encode,
@@ -171,7 +189,9 @@ def test_parallel_run_reaches_the_real_decoder_with_per_row_targets_and_raw_outp
             runner,
             portfolio=replace(
                 portfolio,
-                options=tuple(Option("stream", 0, float(i + 1)) for i in range(3)),
+                options=tuple(
+                    Option("stream", 0, float(i + 1)) for i in range(3)
+                ),
             ),
         )
         result = runner.generate(prompts, 8)

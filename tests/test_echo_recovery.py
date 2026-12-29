@@ -15,7 +15,9 @@ from tests.models import TestModels
 
 
 def example() -> tuple[PairDirections, Tokens, EchoControl]:
-    runtime = Runtime(TestModels.decoder("llama", 32), Mock(), torch.device("cpu"))
+    runtime = Runtime(
+        TestModels.decoder("llama", 32), Mock(), torch.device("cpu")
+    )
     states = torch.randn(2, 2, 16)
     profiles = Profiles(
         ("de", "sw"),
@@ -27,14 +29,16 @@ def example() -> tuple[PairDirections, Tokens, EchoControl]:
     )
     pairs = PairDirections(runtime, profiles, (("de", "sw"), ("de", "sw")))
     ids = torch.tensor([[2, 3], [2, 3]])
-    batch = Tokens(ids, torch.ones_like(ids), torch.tensor([[True, False]] * 2))
-    echo = EchoControl.build(0, torch.ones(16), pairs.difference(0), [0.8, 0.0])
+    batch = Tokens(
+        ids, torch.ones_like(ids), torch.tensor([[True, False]] * 2)
+    )
+    echo = EchoControl.build(
+        0, torch.ones(16), pairs.difference(0), [0.8, 0.0]
+    )
     return pairs, batch, echo
 
 
-def test_recovery_edits_cached_states_without_touching_tokens_or_disabled_rows() -> (
-    None
-):
+def test_recovery_only_edits_cached_states_on_enabled_rows() -> None:
     pairs, batch, echo = example()
     decoder = pairs.runtime.decoder
     tokens = torch.arange(137).remainder(12).add(1).expand(2, -1)
@@ -48,7 +52,8 @@ def test_recovery_edits_cached_states_without_touching_tokens_or_disabled_rows()
         assert block._forward_hooks
         with patch.object(block, "forward", side_effect=torch.nn.Identity()):
             for position in range(limit):
-                h = embedding(tokens[:, position : position + 1])
+                stop = position + 1
+                h = embedding(tokens[:, position:stop])
                 block(h)
         return tokens
 
@@ -59,11 +64,14 @@ def test_recovery_edits_cached_states_without_touching_tokens_or_disabled_rows()
     assert output.tokens is tokens
     assert echo.counts.tolist() == [9, 0]
     assert not any(
-        m._forward_hooks or m._forward_pre_hooks for m in decoder.model.modules()
+        m._forward_hooks or m._forward_pre_hooks
+        for m in decoder.model.modules()
     )
 
 
-def test_rollout_forks_the_echo_state_and_releases_hooks_after_failure() -> None:
+def test_rollout_forks_the_echo_state_and_releases_hooks_after_failure() -> (
+    None
+):
     pairs, _, echo = example()
     decoder = pairs.runtime.decoder
     history = Recurrence(2, torch.device("cpu"), set())
@@ -76,7 +84,9 @@ def test_rollout_forks_the_echo_state_and_releases_hooks_after_failure() -> None
         torch.zeros(2, 16),
         size.clone(),
     )
-    replay = Continuation(Recovery(), {}, None, Escape(0.7), axis, state, echo=echo)
+    replay = Continuation(
+        Recovery(), {}, None, Escape(0.7), axis, state, echo=echo
+    )
     rows = torch.tensor([0, 0])
     branch = history.fork(rows)
     with patch.object(EchoControl, "fork", wraps=echo.fork) as fork:

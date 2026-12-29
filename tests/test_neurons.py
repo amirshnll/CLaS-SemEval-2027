@@ -28,7 +28,9 @@ def regulation() -> Regulator:
 
 
 @pytest.mark.parametrize("architecture", ["llama", "cohere2"])
-def test_direct_intervention_is_limited_to_live_target_gates(architecture: str) -> None:
+def test_direct_intervention_is_limited_to_live_target_gates(
+    architecture: str,
+) -> None:
     decoder = TestModels.decoder(architecture, 64)
     gate = decoder.layer(0).block.get_submodule("mlp.act_fn")
     profiles = profile()
@@ -37,13 +39,21 @@ def test_direct_intervention_is_limited_to_live_target_gates(architecture: str) 
     h = Recurrence(3, torch.device("cpu"), set())
     x = torch.zeros(3, 1, 32)
     weights = [w.detach().clone() for w in decoder.model.parameters()]
-    with pytest.raises(RuntimeError, match="abort"), neurons.attach(decoder, h):
+    with (
+        pytest.raises(RuntimeError, match="abort"),
+        neurons.attach(decoder, h),
+    ):
         assert torch.equal(gate(x.expand(-1, 4, -1)), x.expand(-1, 4, -1))
         for i in range(24):
             h.observe(torch.tensor([i, i, i]))
         assert not gate(x).any()
         loop.observe(
-            h, [0, 1, 2], ["una respuesta diferente"] * 3, torch.eye(3), [0] * 3, 24
+            h,
+            [0, 1, 2],
+            ["una respuesta diferente"] * 3,
+            torch.eye(3),
+            [0] * 3,
+            24,
         )
         h.observe(torch.tensor([24] * 3))
         h.active[2] = False
@@ -60,7 +70,7 @@ def test_direct_intervention_is_limited_to_live_target_gates(architecture: str) 
     )
 
 
-def test_preview_copies_selected_rows_and_never_charges_live_neuron_counts() -> None:
+def test_preview_copies_rows_without_charging_live_neuron_counts() -> None:
     decoder = TestModels.decoder("llama", 64)
     gate = decoder.layer(0).block.get_submodule("mlp.act_fn")
     loop = regulation()
@@ -70,7 +80,12 @@ def test_preview_copies_selected_rows_and_never_charges_live_neuron_counts() -> 
     for i in range(24):
         h.observe(torch.tensor([i] * 3))
     loop.observe(
-        h, [0, 1, 2], ["una respuesta diferente"] * 3, torch.eye(3), [0] * 3, 24
+        h,
+        [0, 1, 2],
+        ["una respuesta diferente"] * 3,
+        torch.eye(3),
+        [0] * 3,
+        24,
     )
     rows = torch.tensor([1, 1, 0, 0])
     branch = h.fork(rows)
@@ -78,11 +93,18 @@ def test_preview_copies_selected_rows_and_never_charges_live_neuron_counts() -> 
         loop.reset()
         branch.observe(torch.tensor([24] * 4))
         result = gate(torch.zeros(4, 1, 32))
-    assert result.nonzero().tolist() == [[0, 0, 4], [1, 0, 4], [2, 0, 2], [3, 0, 2]]
+    assert result.nonzero().tolist() == [
+        [0, 0, 4],
+        [1, 0, 4],
+        [2, 0, 2],
+        [3, 0, 2],
+    ]
     assert not neurons.changes.any()
 
 
-def test_neurons_use_one_supported_layer_before_the_forecast_boundary() -> None:
+def test_neurons_use_one_supported_layer_before_the_forecast_boundary() -> (
+    None
+):
     profiles = profile()
     atlas = Atlas(
         {
@@ -93,7 +115,9 @@ def test_neurons_use_one_supported_layer_before_the_forecast_boundary() -> None:
     neurons = NeuronSteering(atlas, profiles, regulation())
     assert neurons.selected[0] == (Channel(0, 2, 0.7),)
     with pytest.raises(ValueError):
-        NeuronSteering(Atlas({"de": (Channel(1, 3, 0.9),)}), profiles, regulation())
+        NeuronSteering(
+            Atlas({"de": (Channel(1, 3, 0.9),)}), profiles, regulation()
+        )
 
 
 def test_rollouts_do_not_extrapolate_beyond_the_next_feedback_window() -> None:

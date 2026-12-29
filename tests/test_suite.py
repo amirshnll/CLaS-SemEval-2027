@@ -24,7 +24,9 @@ def test_macro_score_matches_official_component_aggregation() -> None:
     second = Quality.measure([Ballot(False, 2, None), Ballot(True, 2, 1)])
     combined = Summary.aggregate([first, second])
     assert combined.overall == pytest.approx(harmonic(0.75, 0.625, 0.75))
-    assert combined.overall != pytest.approx((first.overall + second.overall) / 2)
+    assert combined.overall != pytest.approx(
+        (first.overall + second.overall) / 2
+    )
     assert combined.missing == (0, 1)
     with pytest.raises(ValueError):
         Summary.aggregate([])
@@ -44,7 +46,9 @@ def test_does_not_report_incomplete_or_extra_routes() -> None:
         Summary(suite, rows).report()
 
 
-def test_resuming_a_review_requires_identical_inputs_and_judge(tmp_path: Path) -> None:
+def test_resuming_a_review_requires_identical_inputs_and_judge(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "en_to_ja.json"
     path.write_text("first")
     ledger = Ledger(tmp_path / "ratings", Model.LLAMA, 28, 21200)
@@ -53,7 +57,12 @@ def test_resuming_a_review_requires_identical_inputs_and_judge(tmp_path: Path) -
     p.mkdir(parents=True)
     (p / "ratings.jsonl").write_text(json.dumps({"index": 1}))
     assert ledger.directory(path) == p
-    assert Ledger(tmp_path / "ratings", Model.AYA, 28, 21200).directory(path) != p
-    assert Ledger(tmp_path / "ratings", Model.LLAMA, 24, 18500).directory(path) != p
+    assert (
+        Ledger(tmp_path / "ratings", Model.AYA, 28, 21200).directory(path) != p
+    )
+    assert (
+        Ledger(tmp_path / "ratings", Model.LLAMA, 24, 18500).directory(path)
+        != p
+    )
     path.write_text("second")
     assert ledger.directory(path) != p

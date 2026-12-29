@@ -6,7 +6,9 @@ from tests.test_recurrence import observe
 
 
 @pytest.mark.parametrize("period", [1, 2, 3, 4])
-def test_short_cycles_require_three_full_copies_and_six_tokens(period: int) -> None:
+def test_short_cycles_require_three_full_copies_and_six_tokens(
+    period: int,
+) -> None:
     history = Recurrence(1, torch.device("cpu"), {0}, early=True)
     pattern = list(range(1, period + 1))
     count = max(6, 3 * period)
@@ -21,9 +23,7 @@ def test_short_cycles_require_three_full_copies_and_six_tokens(period: int) -> N
     assert observe(history, [7] * 6) == [0, 0, 0, 0, 0, 1]
 
 
-def test_short_cycle_detection_is_opt_in_and_respects_end_tokens_and_long_repeats() -> (
-    None
-):
+def test_opt_in_short_cycles_respect_end_tokens_and_long_repeats() -> None:
     default = Recurrence(1, torch.device("cpu"), {0})
     assert observe(default, [3] * 12) == [0] * 12
     early = Recurrence(2, torch.device("cpu"), {0}, early=True)

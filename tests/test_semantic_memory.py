@@ -12,7 +12,9 @@ def advance(h: Recurrence, length: int) -> None:
         h.observe(torch.arange(len(h.active)) + 100 * h.step + 1)
 
 
-def test_same_meaning_without_a_shared_token_can_trigger_a_semantic_echo() -> None:
+def test_same_meaning_without_a_shared_token_can_trigger_a_semantic_echo() -> (
+    None
+):
     runtime, encoder = Mock(), Mock()
     runtime.decode.side_effect = [
         ["Maji ni muhimu kwa mwili wetu", "First idea about another topic"],
@@ -42,7 +44,7 @@ def test_same_meaning_without_a_shared_token_can_trigger_a_semantic_echo() -> No
     assert m.events == [[], []]
 
 
-def test_similar_topics_new_numbers_and_exact_duplicates_are_not_paraphrases() -> None:
+def test_exclude_similar_topics_new_numbers_and_exact_duplicates() -> None:
     runtime, encoder = Mock(), Mock()
     runtime.decode.side_effect = [
         [
@@ -76,9 +78,7 @@ def test_similar_topics_new_numbers_and_exact_duplicates_are_not_paraphrases() -
         SemanticMemory(runtime, encoder, 4, threshold=1.1)
 
 
-def test_semantic_memory_does_not_retrieve_states_outside_the_activation_buffer() -> (
-    None
-):
+def test_semantic_memory_stays_within_the_activation_buffer() -> None:
     runtime, encoder = Mock(), Mock()
     runtime.decode.side_effect = [
         ["This is one initial claim"],
@@ -97,7 +97,9 @@ def test_semantic_memory_does_not_retrieve_states_outside_the_activation_buffer(
         assert m.scan(h) is None
 
 
-def test_compact_memory_reuses_exact_text_and_keeps_original_row_indices() -> None:
+def test_compact_memory_reuses_exact_text_and_keeps_original_row_indices() -> (
+    None
+):
     runtime, encoder = Mock(), Mock()
     first = "The cat is sleeping outside"
     second = "The same cat sleeps outdoors"
@@ -111,12 +113,17 @@ def test_compact_memory_reuses_exact_text_and_keeps_original_row_indices() -> No
     h.active[1] = False
     advance(h, 24)
     assert m.scan(h) is None
-    assert torch.equal(runtime.decode.call_args.args[0], h.tokens[[0, 2], -24:])
+    assert torch.equal(
+        runtime.decode.call_args.args[0], h.tokens[[0, 2], -24:]
+    )
     advance(h, 24)
     lag = m.scan(h)
     assert lag is not None and lag.tolist() == [24, 0, 0]
     assert [len(row) for row in m.passages] == [2, 0, 2]
-    assert [c.args[0] for c in encoder.encode.call_args_list] == [[first], [second]]
+    assert [c.args[0] for c in encoder.encode.call_args_list] == [
+        [first],
+        [second],
+    ]
     assert (m.encoded, m.reused, m.inactive) == (2, 2, 2)
     h.active.fill_(False)
     advance(h, 24)

@@ -18,9 +18,7 @@ def test_margin_keeps_the_source_separate_from_the_strongest_rival() -> None:
         LanguageSpace(torch.eye(3), 0, 0)
 
 
-def test_a_pulse_forks_only_the_requested_window_and_records_independent_readings() -> (
-    None
-):
+def test_pulse_forks_one_window_and_records_independent_readings() -> None:
     block, later = nn.Identity(), nn.Identity()
     states = torch.tensor([[[1.0, 0.0, 0.0]]]).expand(3, 1, 3)
     policy = Pulse(3, 2, torch.tensor([1.0, 0.5, 1.5]))
@@ -30,7 +28,9 @@ def test_a_pulse_forks_only_the_requested_window_and_records_independent_reading
             edited = block(states)
             later(edited)
             expected = (
-                torch.tensor([1.0, 0.5, 1.5]) if step in (3, 4) else torch.ones(3)
+                torch.tensor([1.0, 0.5, 1.5])
+                if step in (3, 4)
+                else torch.ones(3)
             )
             assert torch.allclose(edited[:, 0, 1], expected / 2**0.5)
             if step == 3:
@@ -53,8 +53,18 @@ def test_ablation_separates_prefill_from_the_first_decode_step() -> None:
     with control.attach(block, later):
         first = later(block(x))
         second = later(block(x[:, :1]))
-        assert first[:, :, 1].ne(0).all(1).tolist() == [False, True, False, True]
-        assert second[:, :, 1].ne(0).all(1).tolist() == [False, False, True, True]
+        assert first[:, :, 1].ne(0).all(1).tolist() == [
+            False,
+            True,
+            False,
+            True,
+        ]
+        assert second[:, :, 1].ne(0).all(1).tolist() == [
+            False,
+            False,
+            True,
+            True,
+        ]
     assert not block._forward_hooks
 
 

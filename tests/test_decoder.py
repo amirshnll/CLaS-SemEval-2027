@@ -17,7 +17,8 @@ class TestDecoder:
         layer = engine.layer(0)
         recorder = Recorder(layer)
         batch = Tokens(
-            torch.tensor([[0, 1, 3], [1, 4, 6]]), torch.tensor([[0, 1, 1], [1, 1, 1]])
+            torch.tensor([[0, 1, 3], [1, 4, 6]]),
+            torch.tensor([[0, 1, 1], [1, 1, 1]]),
         )
         with recorder.record():
             original = engine.logits(batch)
@@ -26,7 +27,9 @@ class TestDecoder:
         with Edit(layer.block, lambda x: -x).apply():
             assert not torch.equal(engine.logits(batch), original)
         assert torch.equal(engine.logits(batch), original)
-        assert torch.equal(engine.generate(batch, 3)[:, 0], original.argmax(-1))
+        assert torch.equal(
+            engine.generate(batch, 3)[:, 0], original.argmax(-1)
+        )
 
     def test_prevents_native_bf16_on_volta(self) -> None:
         with pytest.raises(ValueError, match="BF16"):

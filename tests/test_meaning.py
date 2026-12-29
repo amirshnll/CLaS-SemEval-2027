@@ -19,7 +19,9 @@ class TestFidelity:
         refs = ["first", "second"]
         bank = Anchors(refs, torch.eye(2))
         outputs = ["related", "unrelated", "", "correct"]
-        embeddings = torch.tensor([[1.0, 0.0], [0.0, 1.0], [0.0, 1.0], [0.0, 1.0]])
+        embeddings = torch.tensor(
+            [[1.0, 0.0], [0.0, 1.0], [0.0, 1.0], [0.0, 1.0]]
+        )
         scores = bank.compare(outputs, embeddings)
         assert scores[0].margin > 0 > scores[1].margin
         assert scores[0].value > scores[1].value
@@ -33,7 +35,9 @@ class TestFidelity:
         pooled = Encoder.pool(hidden, torch.tensor([[1, 1, 0]]))
         assert torch.allclose(pooled, torch.tensor([[1.0, 0.0]]))
 
-    def test_aggregation_uses_every_chunk_and_preserves_input_order(self) -> None:
+    def test_aggregation_uses_every_chunk_and_preserves_input_order(
+        self,
+    ) -> None:
         parts = torch.tensor([[1.0, 0.0], [0.0, 1.0], [0.0, 1.0]])
         result = Encoder.combine(parts, [0, 0, 1], [3, 1, 1])
         assert torch.allclose(result[0], torch.tensor([3.0, 1.0]) / 10**0.5)
