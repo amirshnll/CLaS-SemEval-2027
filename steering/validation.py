@@ -182,12 +182,18 @@ class Validation:
                     outputs[key] = (r["input"], r["output"])
             if not set(inputs).issubset(grades):
                 raise ValueError("Missing validation answers")
+        by_pair: dict[tuple[str, str], list[Ballot]] = {pair: [] for pair in pairs}
+        for (src, tgt, _), vote in grades.items():
+            by_pair[src, tgt].append(vote)
         results = {}
         for track in Evaluation.tracks:
-            targets = set(track.pairs())
-            votes = [v for (s, t, i), v in grades.items() if (s, t) in targets]
+            targets = track.pairs()
+            pair_votes = [by_pair[pair] for pair in targets]
             label = track.name if track.name != "t3" else "t3-" + track.destination
-            results[label] = {"n": len(votes), "scores": asdict(Quality.measure(votes))}
+            results[label] = {
+                "n": sum(map(len, pair_votes)),
+                "scores": asdict(Quality.macro(pair_votes)),
+            }
             if stage == "summary":
                 book = Submission(
                     self.root / "outputs" / label, track, self.model.value, METHOD

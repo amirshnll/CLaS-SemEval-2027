@@ -66,3 +66,19 @@ class Quality:
         draws.sort()
         edge = resamples // 40
         return Estimate(delta, draws[edge], draws[-edge - 1])
+
+    @classmethod
+    def macro(cls, groups: Sequence[Sequence[Ballot]]) -> "Quality":
+        if not groups:
+            raise ValueError("No language pairs to aggregate")
+        scores = [cls.measure(group) for group in groups]
+        language = fmean(s.language for s in scores)
+        relevance = fmean(s.relevance for s in scores)
+        fluency = fmean(s.fluency for s in scores)
+        return cls(
+            language,
+            relevance,
+            fluency,
+            float(harmonic(language, relevance, fluency)),
+            (sum(s.missing[0] for s in scores), sum(s.missing[1] for s in scores)),
+        )

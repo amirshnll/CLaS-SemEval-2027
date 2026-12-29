@@ -23,3 +23,19 @@ def test_paired_resampling_recomputes_all_three_components() -> None:
         Ballot(True, 3, 1)
     with pytest.raises(ValueError):
         Quality.measure([])
+
+
+def test_macro_score_weights_pairs_equally_when_ratings_are_unparsed() -> None:
+    first = [Ballot(True, 2, 1), Ballot(True, 2, 1)]
+    second = [Ballot(False, None, 2), Ballot(False, 0, None)]
+    scores = Quality.macro([first, second])
+    assert scores.language == 0.5
+    assert scores.relevance == 0.5
+    assert scores.fluency == 0.75
+    assert scores.overall == pytest.approx(3 / (2 + 2 + 4 / 3))
+    assert scores.missing == (1, 1)
+    assert Quality.macro([first, [Ballot(True, None, None)]]).relevance == 0.5
+    with pytest.raises(ValueError):
+        Quality.macro([])
+    with pytest.raises(ValueError):
+        Quality.macro([[]])
