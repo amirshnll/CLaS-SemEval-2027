@@ -119,3 +119,49 @@ def test_opening_schedule_rejects_misaligned_or_unsafe_strengths() -> None:
             Envelope(1.0, weight, 0.6)
     with pytest.raises(ValueError):
         TokenControl.build([Expectation(1, 1, 1, 0)], torch.device("cpu"), envelopes=[])
+
+
+def test_prompt_scaling_separates_question_context_from_assistant_boundary() -> None:
+    history = Recurrence(3, torch.device("cpu"), set())
+    estimates = [Expectation(1, 1, 1, 0)] * 3
+    content = torch.tensor(
+        [
+            [False, True, True, False, False],
+            [True, True, False, False, False],
+            [False, False, True, True, False],
+        ]
+    )
+    schedules = [
+        Envelope(1.5, 0.5, 0.5, context=0.0),
+        Envelope(context=0.5),
+        Envelope(),
+    ]
+    control = TokenControl.build(
+        estimates, content.device, envelopes=schedules, content=content
+    )
+    block = torch.nn.Identity()
+    update = torch.tensor([[1.0, 0.0]] * 3)
+    with Recovery().stream(block, history, update, feedback=control):
+        x = torch.zeros((3, 5, 2))
+        y = block(x)
+        assert y[:, :, 0].tolist() == [
+            [0, 0, 0, 1.5, 1.5],
+            [0.5, 0.5, 1, 1, 1],
+            [1, 1, 1, 1, 1],
+        ]
+        assert not y[:, :, 1].any() and not x.any()
+        history.observe(torch.tensor([1, 2, 3]))
+        assert block(x[:, :1])[:, 0, 0].tolist() == [0.5, 1, 1]
+    with pytest.raises(ValueError):
+        TokenControl.build(estimates, content.device, envelopes=schedules)
+    with pytest.raises(ValueError):
+        TokenControl.build(
+            estimates, content.device, envelopes=schedules, content=content[:2]
+        )
+    with pytest.raises(ValueError):
+        TokenControl.build(
+            estimates,
+            content.device,
+            envelopes=schedules,
+            content=torch.zeros_like(content),
+        )

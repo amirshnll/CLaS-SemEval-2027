@@ -13,9 +13,10 @@ class Envelope:
     prompt: float = 1.0
     opening: float = 1.0
     sustain: float = 1.0
+    context: float = 1.0
 
     def __post_init__(self) -> None:
-        if not all(
+        if not 0 <= self.context <= 1 or not all(
             0 <= value <= 2 for value in (self.prompt, self.opening, self.sustain)
         ):
             raise ValueError("Invalid steering multiplier")
@@ -30,6 +31,29 @@ class TokenControl:
     taper: Tensor | None
     scale: Tensor | None = None
     envelope: Tensor | None = None
+    context: Tensor | None = None
+
+    @staticmethod
+    def prompt_weights(
+        envelopes: list[Envelope], content: Tensor | None, device: torch.device
+    ) -> Tensor | None:
+        if all(e.context == 1 for e in envelopes):
+            return None
+        if (
+            content is None
+            or content.ndim != 2
+            or content.dtype != torch.bool
+            or content.device != device
+            or len(content) != len(envelopes)
+            or not content.any(1).all()
+            or content[:, -1].any()
+        ):
+            raise ValueError("Missing or incompatible question spans")
+        context = content.flip(1).long().cumsum(1).flip(1).gt(0)
+        weights = torch.tensor(
+            [e.context for e in envelopes], device=device, dtype=torch.float32
+        )
+        return torch.where(context, weights[:, None], 1.0)
 
     @classmethod
     def build(
@@ -40,6 +64,7 @@ class TokenControl:
         taper: list[bool] | None = None,
         scale: Tensor | None = None,
         envelopes: list[Envelope] | None = None,
+        content: Tensor | None = None,
     ) -> "TokenControl":
         if taper is not None and len(taper) != len(estimates):
             raise ValueError("Expected one taper setting per question")
@@ -69,6 +94,7 @@ class TokenControl:
             risk.new_tensor([(e.prompt, e.opening, e.sustain) for e in envelopes])
             if envelopes is not None
             else None,
+            cls.prompt_weights(envelopes, content, risk.device) if envelopes else None,
         )
 
     def fork(self, rows: Tensor) -> "TokenControl":
@@ -81,6 +107,7 @@ class TokenControl:
             self.taper.index_select(0, rows) if self.taper is not None else None,
             self.scale.index_select(0, rows) if self.scale is not None else None,
             self.envelope.index_select(0, rows) if self.envelope is not None else None,
+            self.context.index_select(0, rows) if self.context is not None else None,
         )
 
     def scheduled(self, history: Recurrence, base: Tensor) -> Tensor:

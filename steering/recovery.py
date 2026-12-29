@@ -184,8 +184,16 @@ class Recovery:
             scale = self.scale(history, controller)
             if feedback is not None:
                 scale = feedback.adjust(history, output, update, scale)
-            change = scale[:, None] * update
-            return output + change[:, None].to(output.dtype)
+            change = (scale[:, None] * update)[:, None]
+            if (
+                not history.step
+                and feedback is not None
+                and feedback.context is not None
+            ):
+                if feedback.context.shape != output.shape[:2]:
+                    raise ValueError("Prompt activations and context weights disagree")
+                change = change * feedback.context[:, :, None]
+            return output + change.to(output.dtype)
 
         with block.register_forward_hook(edit):
             yield
