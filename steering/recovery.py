@@ -10,6 +10,7 @@ from steering.adaptive import Correction, Option
 from steering.counterfactual import PairedRollout
 from steering.decoder import Decoder, Tokens
 from steering.directions import PairDirections
+from steering.echo_control import EchoControl
 from steering.escape import Escape, EscapeState
 from steering.exit_control import ExitController
 from steering.impact import ImpactProbe
@@ -226,6 +227,7 @@ class Recovery:
         feedback: TokenControl | None = None,
         neurons: NeuronSteering | None = None,
         phrases: PhraseGuard | None = None,
+        echo: EchoControl | None = None,
     ) -> Generation:
         if phrases is not None and not self.contrast:
             raise ValueError("Phrase feedback requires activation memory")
@@ -287,6 +289,12 @@ class Recovery:
             gains = correction.gains(batch, {option.layer})[option.layer]
         preview = None
         escape_layer = max(0, decoder.depth - 3)
+        if echo is not None and (
+            echo.layer > escape_layer or len(echo.shift) != len(batch.ids)
+        ):
+            raise ValueError(
+                "Echo control must precede the forecast and match the batch"
+            )
         if probe is not None and probe.horizon:
             if (
                 controller is not None
@@ -300,6 +308,10 @@ class Recovery:
             preview = PairedRollout(decoder, escape_layer, batch.mask)
         memory_state = None
         with ExitStack() as stack:
+            if echo is not None:
+                stack.enter_context(
+                    echo.attach(decoder.layer(echo.layer).block, history)
+                )
             stack.enter_context(
                 history.track(decoder.model.get_submodule("model.embed_tokens"))
             )
@@ -365,6 +377,7 @@ class Recovery:
                         escape_state,
                         feedback,
                         neurons,
+                        echo,
                     )
                     stack.enter_context(
                         probe.compare(preview, continuation.resume, limit)
@@ -387,6 +400,7 @@ class Continuation:
     state: EscapeState
     feedback: TokenControl | None = None
     neurons: NeuronSteering | None = None
+    echo: EchoControl | None = None
 
     @contextmanager
     def resume(
@@ -394,6 +408,11 @@ class Continuation:
     ) -> Iterator[None]:
         switches = torch.arange(len(rows), device=rows.device).remainder(2).bool()
         with ExitStack() as stack:
+            if self.echo is not None:
+                echo = self.echo.fork(rows)
+                stack.enter_context(
+                    echo.attach(decoder.layer(echo.layer).block, history)
+                )
             feedback = self.feedback.fork(rows) if self.feedback is not None else None
             if self.neurons is not None:
                 stack.enter_context(self.neurons.attach(decoder, history, rows))
