@@ -51,3 +51,14 @@ python -m steering.rebuild --work reports/rebuild --out reports/rebuilt-componen
 The recipe uses FLORES-200 dev, local calibration prompts and the pinned public [CLaS-Bench](https://huggingface.co/datasets/DGurgurov/CLaS-Bench) questions. It also requires access to Qwen3-8B for development ratings. Calibration uses FP16. The first 40 aligned public questions train the answer predictors. Each group of ten questions and its translations uses predictors fitted without that group. Unseen questions use the full fit. Public validation results are development estimates.
 
 The language registry, data and baseline utilities, and evaluation scripts come from the [official CLaS repository](https://github.com/d-gurgurov/CLaS-SemEval-2027). The MIT license covers the code. Each model and dataset retains its own terms.
+
+## Neuron ablation
+
+The optional analysis uses the same 24 aligned FLORES-200 devtest sentences for both models and all 20 languages. It removes the selected 64 MLP channels, then repeats the experiment in the layer with the highest summed selectivity. Each mask has three random controls matched for the number of channels per layer. The output contains per-sentence negative log likelihoods over eight tokens. Compare each mask with its matched controls. This diagnostic is separate from the task score.
+
+Use the FLORES archive from the rebuild directory and a fresh output directory per model. The selection step checks both tokenizers. The following command reproduces the development precision.
+
+```bash
+python -m steering.ablation --model CohereLabs/tiny-aya-global \
+    --archive reports/rebuild/data/flores.tar.gz --out reports/ablation-aya --precision fp16
+```
