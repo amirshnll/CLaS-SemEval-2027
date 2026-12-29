@@ -1,2 +1,4 @@
 set -eu
-exec python -m steering generate "$@"
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
+exec python -m steering.submission "$@"

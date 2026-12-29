@@ -69,15 +69,13 @@ def test_llama_boundary_generation_requires_both_adaptive_controls() -> None:
         assert run.call_args.kwargs["boundary"] is True
 
 
-@pytest.mark.parametrize(
-    "enabled,method", [(False, "v9"), (True, "v9.1"), (True, "v9.2")]
-)
+@pytest.mark.parametrize("enabled,echo", [(False, False), (True, False), (True, True)])
 def test_boundary_runs_are_identified_without_changing_answers(
-    tmp_path: Path, enabled: bool, method: str
+    tmp_path: Path, enabled: bool, echo: bool
 ) -> None:
     (tmp_path / "de.txt").write_text("Frage\n")
     schedule = Schedule(Corpus(tmp_path), [("de", "sw")])
-    runner = Mock(boundary=enabled, echo=Mock() if method == "v9.2" else None)
+    runner = Mock(boundary=enabled, echo=Mock() if echo else None)
     runner.portfolio.model = Model.LLAMA
     runner.generate.return_value = Responses(
         [" Habari "], [{"boundary_applied": enabled}], torch.ones(1, 3)
@@ -87,7 +85,7 @@ def test_boundary_runs_are_identified_without_changing_answers(
         schedule, Track("t2"), out, tmp_path / "metrics", 1, 1024
     )
     data = json.loads((out / "de_to_sw.json").read_text())
-    assert data["method"] == method
+    assert data["method"] == "Adaptive Activation Steering"
     assert data["results"][0]["output"] == " Habari "
 
 

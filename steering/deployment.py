@@ -20,6 +20,8 @@ from steering.parallel import Parallel, Schedule
 from steering.portfolio import Portfolio
 from steering.sharing import KnowledgeTransfer
 
+METHOD = "Adaptive Activation Steering"
+
 
 @dataclass(frozen=True)
 class Deployment:
@@ -34,10 +36,7 @@ class Deployment:
         batch: int,
         limit: int,
     ) -> None:
-        method = "v9" if self.runner.atlas is not None else "v8"
-        if self.runner.boundary:
-            method = "v9.2" if self.runner.echo is not None else "v9.1"
-        submission = Submission(out, track, self.runner.portfolio.model.value, method)
+        submission = Submission(out, track, self.runner.portfolio.model.value, METHOD)
         monitor = Monitor(reports)
         questions: dict[tuple[str, str], list[str]] = {
             pair: [] for pair in schedule.pairs
