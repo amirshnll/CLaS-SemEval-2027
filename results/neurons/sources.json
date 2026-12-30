@@ -1,0 +1,12 @@
+[
+  {
+    "model": "meta-llama/Llama-3.1-8B-Instruct",
+    "revision": "0e9e39f249a16976918f6564b8830bc894c89659",
+    "profiles_sha256": "68f13480433adfdd76dca7c3bb80683a311a8199e46804febcaae0c387a17c6c"
+  },
+  {
+    "model": "CohereLabs/tiny-aya-global",
+    "revision": "4694bd755a1e47bc65376ea9bc8d822d6911f4c1",
+    "profiles_sha256": "5c402ef2bdce98b86cdfb29102e2ed573579bfdba5c31fa81264050db6e7fc33"
+  }
+]

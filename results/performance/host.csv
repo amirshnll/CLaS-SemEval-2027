@@ -1,0 +1,2 @@
+start_utc,end_utc,elapsed,worker_time,monitor_windows,sensor_rows,host_ram_peak_GiB,host_available_min_GiB,peak_swap_GiB,peak_concurrent_vram_GiB
+2026-12-29T08:18:01Z,2026-12-30T08:52:34Z,24:34:33,41:45:18,1286,31944,8.934418,77.366173,0.000000,45.613281

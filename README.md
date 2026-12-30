@@ -3,7 +3,7 @@
 This system can answer questions in 20 languages.
 For example, it can answer an English question in Persian.
 
-[Installation](#installation) · [Generate answers](#generate-answers) · [Reproduce the development results](#reproduce-the-development-results)
+[Installation](#installation) · [Generate answers](#generate-answers) · [Results](#public-validation-results) · [Reproduce the results](#reproduce-the-development-results)
 
 ## Architecture
 
@@ -149,6 +149,33 @@ The estimates below use the average time per answer and 100 questions per source
 These estimates exclude downloads, model loading and evaluation.
 We did not measure BF16 times on an A100 or H100.
 
+## Public validation results
+
+We ran both models on 29 and 30 December 2026.
+Each model generated 15,400 answers for 220 language pairs.
+We used FP16 on two Tesla V100S GPUs, one per model.
+Qwen3-8B rated relevance and fluency.
+
+The table gives the overall score for each track on the public questions.
+The T3 columns show the target language.
+
+| Model | T1 | T2 | T3 Japanese | T3 German | T3 Russian |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Llama 3.1 8B Instruct](results/llama/scores.json) | 95.40% | 89.53% | 92.82% | 98.20% | 97.96% |
+| [Tiny Aya Global](results/aya/scores.json) | 97.82% | 97.15% | 96.10% | 98.97% | 98.09% |
+
+Use the [track scores](results/tracks.csv) or [language pair scores](results/pairs.csv) to compare the three metrics.
+Select `all70` in the track table for the full run.
+The [calculation steps](results/notes.txt) explain how to check the scores from the [Llama ratings](results/llama/ratings.csv) and [Tiny Aya ratings](results/aya/ratings.csv).
+Blank cells indicate missing ratings.
+
+Both jobs ran at the same time and finished in about 24 hours and 35 minutes.
+See the [completion counts](results/progress.csv), [run times](results/performance/runs.csv) and [hardware report](results/performance/runtime-memory.pdf).
+
+![Generation and grading time for each model](results/performance/runtime.png)
+
+The [neuron experiment](results/neurons) measures the effect of removing selected neurons on prediction loss.
+
 ## Reproduce the development results
 
 | Purpose | Command | Precision | Judge |
@@ -166,7 +193,7 @@ If you have the saved batches and ratings, you can calculate the scores again wi
 ### 1. Prepare a separate copy
 
 Start in the main directory of this repository.
-Use a new directory for the [reference commit](https://github.com/amirshnll/CLaS-SemEval-2027/tree/f0f84a3b56e8c4b5449b67f70bf6f5fd57b6f39b).
+Use a new directory for the reference commit shown below.
 
 ```bash
 git worktree add --detach ../clas-replay f0f84a3b56e8c4b5449b67f70bf6f5fd57b6f39b
@@ -300,8 +327,8 @@ The hardware and the batch size can affect the answers and scores.
 <details>
 <summary>Calculate the scores again without a GPU</summary>
 
-This procedure requires the saved answer batches and ratings from a previous run.
-The repository does not include them.
+This procedure requires the original JSON answer batches and JSONL judge files from a previous run.
+The public CSV tables omit the answer text and judge explanations.
 
 1. On Linux, prepare the environment and questions in steps 1 and 2.
 2. Copy the six stage directories for each model into `reports/replay/llama/` or `reports/replay/aya/`.

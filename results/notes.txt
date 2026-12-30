@@ -1,0 +1,87 @@
+CLaS public validation
+29 and 30 December 2026, UTC
+
+Run details
+
+Code        f0f84a3b56e8c4b5449b67f70bf6f5fd57b6f39b
+Data        DGurgurov/CLaS-Bench
+Revision    c510310cda1acea0d54b16583f3cb60f383209a7
+Models      Llama 3.1 8B Instruct and Tiny Aya Global
+Judge       Qwen3-8B
+Precision   FP16
+Hardware    One NVIDIA Tesla V100S 32 GB per model
+
+The two jobs ran at the same time. Each job generated 15,400 answers
+for 220 language pairs. Each source language had 70 questions. The
+judge attempted to rate relevance and fluency for each answer.
+
+Scores
+
+llama/scores.json and aya/scores.json contain the original final scores.
+The stages directories contain the original scores for six subsets.
+Scores in these JSON files use a scale from 0 to 1.
+
+progress.csv gives the completion counts and the time of the report.
+tracks.csv gives scores as percentages. Select all70 for the full run.
+The sample group contains one question per pair. This group is part of
+new30. The remaining 40 questions form folds40. Do not add the sample
+group to new30. The missing_or and missing_lq columns count missing
+relevance and fluency ratings.
+
+pairs.csv gives percentages for each model and language pair.
+Some pairs occur in two tracks. The same answers count in both tracks.
+errors.csv groups the T2 errors by target language.
+
+How to check the scores
+
+1. Open ratings.csv in the directory for one model.
+   Each row represents one answer. The question_id column starts at 1.
+   The answer_sha256 column identifies the exact UTF-8 output string.
+   Each batch name is unique within a model and stage.
+2. Group rows by source and target. Each pair has 70 rows.
+   The language score is the mean of language_hit.
+3. For each pair, average the valid ratings for each metric and divide
+   by two. A blank rating means that the judge returned no valid score.
+   Keep zero ratings. Use zero if a pair has no valid rating for a metric.
+4. Use the tracks column in pairs.csv to select the pairs for a track.
+   Average each of the three scores across pairs with equal weight.
+5. Calculate the harmonic mean of these three averages for the overall
+   score. Use zero if any average is zero. Compare with scores.json.
+   Round only after this calculation.
+
+There are 30,800 unique answers and 61,600 rating records. Llama has
+7 missing relevance ratings and 36 missing fluency ratings. Tiny Aya
+has 17 missing relevance ratings and 41 missing fluency ratings.
+These counts include each answer once.
+
+Run records
+
+Each progress.txt contains the original stage start lines and generation
+counters. Each counter gives the stage, completed answers, stage size,
+batch time in seconds and peak allocated GPU memory in decimal MB.
+
+checks/batches.csv contains the SHA-256 values of the original answer
+and rating files for each batch. checks/outputs.csv lists the SHA-256
+values of all 494 original track files. These hashes identify the archived
+files. The public tables omit prompts, answer text and judge explanations.
+
+performance/hardware.csv contains the readings for 1,286 setup and batch
+intervals. The summary grade entry records the final export.
+The other performance tables and plots use the stage logs and 31,944
+sensor readings. The PDF separates measured times from estimates.
+The runs.csv ratings column counts all rating attempts.
+
+neurons contains a separate experiment on language-specific neurons.
+The experiment used 24 sentences per language. Compare the selected
+units with random units in the same layers. A positive delta_nats means
+that removing the selected units increased prediction loss more.
+The sources.json file identifies the profiles used in that experiment.
+
+File integrity
+
+Run the following command from the results directory on Linux.
+
+sha256sum -c SHA256SUMS
+
+This command checks the published files. The two tables in checks
+refer to the original files before the public tables were prepared.

@@ -1,0 +1,3 @@
+model,gpu,batch_size,unique_answers,ratings,start_utc,end_utc,generation,grading,export,elapsed,elapsed_seconds,vram_peak_GiB,process_rss_peak_GiB,gpu_peak_C,samples
+Llama,0,44,15400,30800,2026-12-29T08:18:01Z,2026-12-30T08:52:34Z,14:55:37,09:38:50,00:00:06,24:34:33,88473,23.886719,6.559326,58.000000,18726
+Tiny Aya,1,55,15400,30800,2026-12-29T08:18:01Z,2026-12-30T01:28:46Z,08:32:12,08:38:27,00:00:06,17:10:45,61845,21.941406,5.463730,60.000000,13218
